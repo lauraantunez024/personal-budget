@@ -1,0 +1,97 @@
+# Personal budget
+
+A private budgeting dashboard that runs on your own computer. It shows what you earn from each source and where it goes, splits your money into envelopes, and has an Investing section for making and selling digital products.
+
+## Start it
+
+You need [Node.js](https://nodejs.org) 22.13 or newer. In this folder, run:
+
+```bash
+npm install
+```
+
+To look around with made-up numbers first:
+
+```bash
+npm run demo
+```
+
+To use it for real, start it and open <http://localhost:4173>:
+
+```bash
+npm start
+```
+
+It works right away with CSV files and accounts you update by hand. The three connections below are optional, and you can add them in any order. Each needs keys in a file named `.env`. Create it by copying the example, then restart the app after you change it:
+
+```bash
+cp .env.example .env
+```
+
+## Bring in your Kualia history
+
+In Kualia on the web, open Settings and use **Export your data**. Do this while your account still works. Then choose **Accounts > Import a file** here. The app reads any CSV with a date, a description and an amount, and lets you check the columns before importing. Importing the same file twice doesn't create duplicates.
+
+If you later connect the same bank through Plaid, untick or stop using the imported account, because the app can't tell that both hold the same transactions.
+
+## Connect your bank (Plaid)
+
+1. Create an account at [dashboard.plaid.com](https://dashboard.plaid.com). At the time of writing, new US and Canadian accounts get a free Trial plan with 10 real bank connections. Removing a bank doesn't give its connection back.
+2. Copy your client ID and production secret into `.env`, and set `PLAID_ENV=production`.
+3. Restart, then choose **Accounts > Connect a bank**.
+
+You sign in to your bank inside Plaid's window, so this app never sees your bank password. Income and spending then update when the app starts and every six hours while it's open.
+
+## Connect PayPal
+
+1. Open a PayPal Business account, which is free.
+2. At [developer.paypal.com](https://developer.paypal.com/dashboard/applications/live), create a live app and turn on **Transaction search** for it. This can take several hours to start working.
+3. Copy the client ID and secret into `.env`, and set `PAYPAL_ENV=live`.
+
+The app only reads your balance and history. **It can't move money.** When you choose **Send extra money**, it sets the amount aside, you make the transfer in PayPal, and it's ticked off once your bank shows it.
+
+## Turn on AI
+
+AI suggests and makes products, using Anthropic's Claude. It's a paid service, separate from a claude.ai subscription.
+
+```bash
+ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+```
+
+The simplest route is to create a key in the [Claude Console](https://platform.claude.com) and put it in `.env` as `ANTHROPIC_API_KEY`.
+
+- Each request is limited to what's in your investing fund, and its actual cost is recorded there. Prices are set at the top of `server/workshop.js`; update them if Anthropic's change. Also set a spending limit in the Console as a second safeguard.
+- Only product ideas and your "About you" note are sent. Your transactions and balances never are.
+- The model used, Claude Opus 5.6, requires Anthropic to keep requests for 30 days.
+
+## How the numbers work
+
+- **Ready to assign** is the money in your budget accounts, minus what's in envelopes, the investing fund and transfers planned for PayPal. Credit card debt counts against it.
+- **Envelopes** go down when you spend in their categories. Leftovers carry over to the next month. An overspent envelope takes the difference from Ready to assign.
+- **Transfers** between your own accounts and card payments aren't income or spending. If the app labels something wrongly, edit it on the Spending page and tick "Do this for every payment like this one".
+- **PayPal** is shown separately and isn't part of your budget until you move the money to your bank.
+- Only US dollars are supported.
+
+## Selling products
+
+| You make | Sell it on | How you're paid |
+|---|---|---|
+| PDFs | Payhip first, Etsy later | Payhip pays into PayPal. Etsy pays your bank. |
+| Web tools and generators | Payhip | PayPal |
+| YouTube packages | Your own channel, or Payhip as a script package | Ads pay your bank, once YouTube accepts your channel. Payhip pays into PayPal. |
+
+A YouTube package has the script, titles, thumbnail idea, description, tags and clip ideas. It isn't a finished video; you record and edit that part.
+
+When you approve a product, the app adds its upload dates to the schedule on the Investing page. Nothing is published for you, and there's no guarantee that a product will sell.
+
+## Your data
+
+Everything is in the `data` folder: `data/real/budget.db` and `data/real/products`. To back up, close the app and copy that folder. It isn't encrypted and it holds the key that lets Plaid read your transactions, so turn on your computer's disk encryption (FileVault or BitLocker) and don't put the folder anywhere shared. The app has no password and only accepts connections from this computer, so don't expose it to the internet.
+
+## For developers
+
+```bash
+npm test
+```
+
+Node, Express and SQLite on the server; plain JavaScript in `public`, with no build step.
