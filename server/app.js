@@ -9,8 +9,9 @@ import { saveTransaction, relabel, categoryId } from './ledger.js';
 import { previewCsv, importCsv, toCsv } from './csv.js';
 import { plaidReady, linkToken, exchange, syncBanks } from './plaid.js';
 import { paypalReady, syncPaypal } from './paypal.js';
+import * as validate from './validate.js';
 import * as publish from './publish.js';
-import { aiReady, suggestIdeas, startBuild, TYPES } from './workshop.js';
+import { aiReady, suggestIdeas, startBuild, checkMarket, isResearching, TYPES } from './workshop.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const isMonth = (m) => /^\d{4}-(0[1-9]|1[0-2])$/.test(m ?? '');
@@ -45,6 +46,7 @@ export function createApp(db, { filesDir, demo = false }) {
     if (demo && /plaid|paypal\/sync/.test(url)) throw new UserError('This is the demo. Start the real app with "npm start" to connect accounts.');
     res.json((await fn(req)) ?? { ok: true });
   });
+  const hourly = () => Number(db.setting('hourly_cents') ?? 0);
   const id = (req) => Number(req.params.id);
   const product = (req) => {
     const p = db.get('SELECT * FROM products WHERE id=?', id(req));
@@ -62,13 +64,13 @@ export function createApp(db, { filesDir, demo = false }) {
         AND NOT EXISTS (SELECT 1 FROM transactions o WHERE o.cents=-t.cents AND o.kind='transfer' AND o.account_id<>t.account_id AND abs(julianday(o.date)-julianday(t.date))<=5)
         ORDER BY t.date DESC`, month),
       investing: {
-        ...budget.investing(db), types: TYPES, platforms: publish.platforms(db), tasks: publish.tasks(db), interests: db.setting('interests') ?? '',
+        ...budget.investing(db), types: TYPES, methods: validate.METHODS, hourly: hourly(), platforms: publish.platforms(db), tasks: publish.tasks(db), interests: db.setting('interests') ?? '',
         costLog: db.all('SELECT * FROM invest_costs ORDER BY id DESC LIMIT 30'),
-        products: db.all(`SELECT p.id, p.title, p.type, p.brief, p.audience, p.why, p.test_first, p.origin, p.status, p.price_cents, p.url, p.files, p.error,
+        products: db.all(`SELECT p.id, p.title, p.type, p.brief, p.audience, p.why, p.test_first, p.origin, p.status, p.price_cents, p.url, p.files, p.error, p.research, p.researched_on, p.test_method, p.test_goal, p.test_people, p.test_yes, p.test_asked, p.test_skipped, p.hours, p.listed_on,
             coalesce((SELECT sum(cents) FROM invest_costs c WHERE c.product_id=p.id),0) AS cost,
             coalesce((SELECT sum(cents) FROM transactions t WHERE t.product_id=p.id AND t.kind='income'),0) AS earned,
             (SELECT count(*) FROM transactions t WHERE t.product_id=p.id AND t.kind='income' AND t.cents>0) AS sales
-          FROM products p ORDER BY p.id DESC`).map((p) => ({ ...p, files: JSON.parse(p.files) })),
+          FROM products p ORDER BY p.id DESC`).map((p) => ({ ...validate.annotate(p, hourly()), files: JSON.parse(p.files) })),
       },
       paypal: {
         moves: db.all('SELECT * FROM paypal_moves ORDER BY id DESC LIMIT 20'), lastSync: db.setting('paypal_last_sync') ?? null,
@@ -184,7 +186,11 @@ export function createApp(db, { filesDir, demo = false }) {
     if (!text(b.title) || !TYPES[b.type]) throw new UserError('Give your idea a name and a type.');
     return { id: db.insert("INSERT INTO products (title,type,brief,audience,origin,created) VALUES (?,?,?,?,'mine',?)", text(b.title, 200), b.type, text(b.brief), text(b.audience, 300), today()) };
   });
-  send('post', '/products/:id/build', (req) => { startBuild(db, id(req), filesDir, text(req.body.changes)); });
+  send('post', '/products/:id/build', (req) => {
+    const skipped = validate.requireTest(product(req), req.body.skip_test === true);
+    startBuild(db, id(req), filesDir, text(req.body.changes));
+    if (skipped) db.run('UPDATE products SET test_skipped=1 WHERE id=?', id(req));
+  });
   send('patch', '/products/:id', (req) => {
     const p = product(req), b = req.body;
     if (p.status === 'building') throw new UserError('Wait until this one is finished.');
@@ -196,15 +202,25 @@ export function createApp(db, { filesDir, demo = false }) {
       let u; try { u = new URL(text(b.url)); } catch { /* handled below */ }
       if (!u || !/^https?:$/.test(u.protocol)) throw new UserError('Paste the full link, starting with https://');
       url = u.href; status = 'listed';
+      if (!p.listed_on) db.run('UPDATE products SET listed_on=? WHERE id=?', today(), p.id);
       db.run('UPDATE publish_tasks SET done=1 WHERE product_id=? AND launch=1', p.id);
     }
     db.run('UPDATE products SET price_cents=?, url=?, status=? WHERE id=?', price_cents, url, status, p.id);
+  });
+  send('post', '/products/:id/market', (req) => checkMarket(db, id(req)));
+  send('post', '/products/:id/test', (req) => validate.planTest(db, product(req).id, req.body));
+  send('post', '/products/:id/test/result', (req) => validate.recordTest(db, product(req).id, req.body));
+  send('post', '/products/:id/effort', (req) => {
+    const { hours, hourly_cents, price_cents } = req.body, p = product(req);
+    if (!Number.isFinite(hours) || hours < 0 || hours > 10000) throw new UserError('Enter the hours as a number.');
+    for (const n of [hourly_cents, price_cents]) if (!Number.isSafeInteger(n) || n < 0) throw new UserError('Enter amounts of zero or more.');
+    db.tx(() => { db.run('UPDATE products SET hours=?, price_cents=? WHERE id=?', hours, price_cents, p.id); db.setting('hourly_cents', hourly_cents); });
   });
   send('patch', '/tasks/:id', (req) => publish.updateTask(db, id(req), req.body));
   send('patch', '/platforms/:name', (req) => publish.setPlatform(db, req.params.name, req.body.ready));
   send('delete', '/products/:id', (req) => {
     const p = product(req);
-    if (p.status === 'building') throw new UserError('Wait until this one is finished.');
+    if (p.status === 'building' || isResearching(p.id)) throw new UserError('Wait until this one is finished.');
     db.run('DELETE FROM products WHERE id=?', p.id);
     fs.rmSync(path.join(filesDir, String(p.id)), { recursive: true, force: true });
   });

@@ -26,7 +26,7 @@ export function investing(db) {
   const sum = (sql, ...a) => db.get(sql, ...a).n ?? 0;
   const funded = sum('SELECT sum(cents) n FROM invest_moves');
   const costs = sum('SELECT sum(cents) n FROM invest_costs');
-  const holds = sum('SELECT sum(hold_cents) n FROM products') + Number(db.setting('ideas_hold') ?? 0);
+  const holds = sum('SELECT sum(hold_cents) n FROM products') + Number(db.setting('ideas_hold') ?? 0) + Number(db.setting('research_hold') ?? 0);
   const first = db.get('SELECT min(date) d FROM invest_moves').d;
   // Costs are logged the moment they happen but leave the bank days later. Until the charge shows
   // up as an "Investing costs" transaction, that cash must stay reserved or it would look free.

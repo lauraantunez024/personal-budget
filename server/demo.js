@@ -66,6 +66,8 @@ export async function seed(db, filesDir) {
   db.run(`INSERT INTO products (title,type,brief,audience,why,test_first,origin,price_cents,created) VALUES (?,?,?,?,?,?,'ai',?,?)`,
     'Pet-sitter handoff sheet generator', 'generator', 'A one-page tool where pet owners fill in feeding, medication and vet details, then print a clean handoff sheet.', 'Independent pet sitters',
     'Sitters collect the same details from every client by text message. A form they can reuse saves that back-and-forth.', 'Show three local pet sitters a paper version and ask which part they would use.', 1200, addDays(now, -3));
+  db.run('UPDATE products SET listed_on=?, hours=4, test_method=?, test_goal=3, test_people=15, test_yes=4, test_asked=15 WHERE id=?', addDays(now, -35), 'preorder', kit);
+  db.setting('hourly_cents', 2000);
   for (const ago of [34, 27, 21, 12, 9, 4]) {
     saveTransaction(db, paypal, { externalId: `demo:${n}`, date: addDays(now, -ago), description: `Sale: ${content.title}`, merchant: 'PayPal sales', cents: 828, labels: { kind: 'income' }, sourceKey: 'PAYPAL SALES', sourceName: 'PayPal sales' });
     db.run('UPDATE transactions SET product_id=? WHERE external_id=?', kit, `demo:${n++}`);

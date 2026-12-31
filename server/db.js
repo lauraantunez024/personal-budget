@@ -96,6 +96,18 @@ export const CATEGORIES = [
   'Giving', 'Taxes', 'Investing costs', 'Other',
 ];
 
+// Columns added after the first version, so existing budgets keep working.
+const ADDED = {
+  research: 'TEXT', researched_on: 'TEXT', test_method: 'TEXT', test_goal: 'INTEGER', test_people: 'INTEGER', test_yes: 'INTEGER',
+  test_asked: 'INTEGER', test_skipped: 'INTEGER NOT NULL DEFAULT 0', hours: 'REAL', listed_on: 'TEXT',
+};
+function migrate(db) {
+  const have = new Set(db.prepare('PRAGMA table_info(products)').all().map((c) => c.name));
+  for (const [name, type] of Object.entries(ADDED)) if (!have.has(name)) db.exec(`ALTER TABLE products ADD COLUMN ${name} ${type}`);
+  // Older versions didn't record when something went on sale, so its 30 days start now.
+  db.exec("UPDATE products SET listed_on=date('now','localtime') WHERE url IS NOT NULL AND listed_on IS NULL");
+}
+
 export function openDb(file) {
   if (file !== ':memory:') {
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
@@ -104,6 +116,7 @@ export function openDb(file) {
   if (file !== ':memory:') fs.chmodSync(file, 0o600);
   db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;');
   db.exec(SCHEMA);
+  migrate(db);
   const add = db.prepare('INSERT OR IGNORE INTO categories (name) VALUES (?)');
   for (const name of CATEGORIES) add.run(name);
 

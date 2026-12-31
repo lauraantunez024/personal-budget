@@ -11,7 +11,8 @@ import * as b from '../server/budget.js';
 import { importCsv, previewCsv, parseDate, toCsv } from '../server/csv.js';
 import { applySync, syncBanks } from '../server/plaid.js';
 import { applyPaypal, syncPaypal } from '../server/paypal.js';
-import { startBuild, suggestIdeas, recoverBuilds } from '../server/workshop.js';
+import { startBuild, suggestIdeas, recoverBuilds, checkMarket } from '../server/workshop.js';
+import * as v from '../server/validate.js';
 import { schedule } from '../server/publish.js';
 import { createApp } from '../server/app.js';
 
@@ -242,6 +243,66 @@ test('AI: suggestions are saved and your finances are never sent', async () => {
   assert.match(JSON.stringify(seen), /I bake/);
 });
 
+test('market check: links come only from real search results, and searches are charged', async () => {
+  const { db } = setup(100000); const id = newProduct(db, 'pdf');
+  await assert.rejects(() => checkMarket(db, id), /needs \$1\.00/);
+  b.fundInvesting(db, 500);
+  const seen = []; let turn = 0;
+  const s = await listen(async (req, res) => {
+    let body = ''; for await (const c of req) body += c;
+    const q = JSON.parse(body); seen.push(q); turn++;
+    const summary = { signal: 'strong', summary: 's', gap: '', price_low_usd: 5, price_high_usd: 12, findings: [{ point: 'real', source: 1 }, { point: 'made up', source: 9 }] };
+    const blocks = turn === 1 ? [{ type: 'server_tool_use', id: 'srv1', name: 'web_search', input: { query: 'x' } },
+      { type: 'web_search_tool_result', tool_use_id: 'srv1', content: [{ type: 'web_search_result', url: 'https://shop.example/a', title: 'Shop', encrypted_content: 'e', page_age: null }, { type: 'web_search_result', url: 'javascript:alert(1)', title: 'Bad', encrypted_content: 'e', page_age: null }] }]
+      : [{ type: 'text', text: turn === 2 ? 'notes' : JSON.stringify(summary) }];
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    const send = (type, data) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
+    send('message_start', { message: { id: 'm', type: 'message', role: 'assistant', model: 'x', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 10000, output_tokens: 1 } } });
+    blocks.forEach((content_block, index) => { send('content_block_start', { index, content_block }); send('content_block_stop', { index }); });
+    send('message_delta', { delta: { stop_reason: turn === 1 ? 'pause_turn' : 'end_turn', stop_sequence: null }, usage: { output_tokens: 1000, ...(turn === 1 ? { server_tool_use: { web_search_requests: 2 } } : {}) } });
+    send('message_stop', {}); res.end();
+  });
+  process.env.ANTHROPIC_BASE_URL = s.url;
+  const r = await checkMarket(db, id).finally(s.close);
+  assert.deepEqual(r.findings, [{ point: 'real', url: 'https://shop.example/a', title: 'Shop' }]);
+  assert.deepEqual([r.low, r.high], [500, 1200]);
+  assert.equal(seen[1].messages.length, 2); // a paused search carries on where it stopped
+  assert.doesNotMatch(JSON.stringify(seen[2]), /javascript/);
+  assert.equal(b.investing(db).available, 500 - (6 + 2) - 6 - 6);
+});
+
+test('demand test: the goal decides, and asking more people does not water it down', () => {
+  const { db } = setup(); const id = newProduct(db, 'pdf');
+  const state = () => v.testState(db.get('SELECT * FROM products WHERE id=?', id));
+  assert.equal(state(), 'none');
+  assert.throws(() => v.planTest(db, id, { method: 'ask', goal: 6, people: 5 }), /more than/);
+  v.planTest(db, id, { method: 'ask', goal: 5, people: 20 }); assert.equal(state(), 'running');
+  assert.throws(() => v.recordTest(db, id, { yes: NaN, asked: 5 }), /whole number/);
+  v.recordTest(db, id, { yes: 5, asked: 20 }); assert.equal(state(), 'passed');
+  v.recordTest(db, id, { yes: 5, asked: 200 }); assert.equal(state(), 'missed');
+  v.planTest(db, id, { method: 'ask', goal: 1, people: 20 }); assert.equal(state(), 'running');
+});
+
+test('break-even counts your time, and the verdict waits 30 days', () => {
+  const p = { cost: 100, status: 'listed', hours: 2, price_cents: 1000, sales: 0, earned: 0, url: 'https://a.co', listed_on: addDays(today(), -29) };
+  const m = v.breakEven(p, 2000);
+  assert.deepEqual([m.total, m.perSale, m.sales], [4100, 866, 5]);
+  assert.equal(v.verdict(p, m).state, 'waiting');
+  const judge = (o) => { const q = { ...p, listed_on: addDays(today(), -30), ...o }; return v.verdict(q, v.breakEven(q, 2000)).state; };
+  assert.deepEqual([judge({}), judge({ sales: 1, earned: 866 }), judge({ sales: 5, earned: 4330 })], ['drop', 'change', 'keep']);
+  assert.equal(v.breakEven({ ...p, price_cents: 0 }, 0).sales, null);
+});
+
+test('a budget made with the first version gains the new columns', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const file = path.join(tmp, 'old', 'b.db'); let db = openDb(file);
+  newProduct(db, 'pdf'); db.run("UPDATE products SET url='https://a.co', status='listed'"); db.close();
+  const raw = new DatabaseSync(file);
+  for (const c of ['research', 'researched_on', 'test_method', 'test_goal', 'test_people', 'test_yes', 'test_asked', 'test_skipped', 'hours', 'listed_on']) raw.exec(`ALTER TABLE products DROP COLUMN ${c}`);
+  raw.close(); db = openDb(file);
+  assert.equal(db.get('SELECT listed_on FROM products').listed_on, today()); db.close();
+});
+
 test('schedule: stores on Tuesdays, videos on Thursdays, one launch a week', () => {
   const { db } = setup();
   for (const type of ['pdf', 'generator', 'youtube', 'youtube']) schedule(db, { id: newProduct(db, type), type }, '2026-12-31');
@@ -265,6 +326,11 @@ test('web server: blocks other sites, boxes in generated pages, and requires app
     assert.equal(status, 403);
     assert.match((await call(`/files/${id}/tool.html`)).headers.get('content-security-policy'), /^sandbox allow-scripts.*default-src 'none'/);
     assert.equal((await call(`/files/${id}/..%2f..%2fpackage.json`)).status, 404);
+    const untested = newProduct(db, 'pdf');
+    const build = (body) => call(`/api/products/${untested}/build`, { method: 'POST', headers: json, body: JSON.stringify(body) }).then((r) => r.json());
+    assert.match((await build({})).error, /demand test/);
+    assert.match((await build({ skip_test: true })).error, /Add money to the fund/); // past the gate, stopped only by the empty fund
+    assert.equal(db.get('SELECT test_skipped s FROM products WHERE id=?', untested).s, 0);
     const patch = (body) => call(`/api/products/${id}`, { method: 'PATCH', headers: json, body: JSON.stringify(body) });
     assert.equal((await patch({ url: 'https://a.co/x' })).status, 400);
     assert.equal((await patch({ approve: true })).status, 200);

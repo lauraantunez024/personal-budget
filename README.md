@@ -60,8 +60,8 @@ ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.co
 
 The simplest route is to create a key in the [Claude Console](https://platform.claude.com) and put it in `.env` as `ANTHROPIC_API_KEY`.
 
-- Each request is limited to what's in your investing fund, and its actual cost is recorded there. Prices are set at the top of `server/workshop.js`; update them if Anthropic's change. Also set a spending limit in the Console as a second safeguard.
-- Only product ideas and your "About you" note are sent. Your transactions and balances never are.
+- Ideas and products are limited to what's in your investing fund (market checks are explained below), and each request's actual cost is recorded there. Prices are set at the top of `server/workshop.js`; update them if Anthropic's change. Also set a spending limit in the Console as a second safeguard.
+- Only product ideas, the products themselves and your "About you" note are sent. Your transactions and balances never are.
 - The model used, Claude Opus 5.6, requires Anthropic to keep requests for 30 days.
 
 ## How the numbers work
@@ -71,6 +71,16 @@ The simplest route is to create a key in the [Claude Console](https://platform.c
 - **Transfers** between your own accounts and card payments aren't income or spending. If the app labels something wrongly, edit it on the Spending page and tick "Do this for every payment like this one".
 - **PayPal** is shown separately and isn't part of your budget until you move the money to your bank.
 - Only US dollars are supported.
+
+## Checking an idea before you make it
+
+Each idea on the Investing page has three steps:
+
+1. **Market check.** AI searches the web for similar products, prices and signs of buyers, and links to the pages it used. $1.00 of the fund is held while it runs, and the actual cost is charged. Reading search results can't be capped exactly, so in rare cases it could cost slightly more than the hold.
+2. **Demand test.** You choose what counts as a yes, set a goal, ask real people and record the result. Making a product that hasn't passed is possible, but the app asks you to confirm.
+3. **Break-even.** The number of sales that covers what you spent plus the value of your time. Until you have sales, it assumes fees of 8.49% plus $0.49, based on Payhip's free plan and PayPal's usual US rate.
+
+After 30 days on sale, the app suggests keeping, changing or dropping the product. Passing every step makes a sale more likely, not certain.
 
 ## Selling products
 
