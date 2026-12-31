@@ -68,6 +68,9 @@ export async function seed(db, filesDir) {
     'Sitters collect the same details from every client by text message. A form they can reuse saves that back-and-forth.', 'Show three local pet sitters a paper version and ask which part they would use.', 1200, addDays(now, -3));
   db.run('UPDATE products SET listed_on=?, hours=4, test_method=?, test_goal=3, test_people=15, test_yes=4, test_asked=15 WHERE id=?', addDays(now, -35), 'preorder', kit);
   db.setting('hourly_cents', 2000);
+  const say = (...a) => db.run(`INSERT INTO reviews (product_id,quote,author,shown_as,source,rating,date,permission,story) VALUES (?,?,?,?,?,?,?,?,?)`, kit, ...a);
+  say('The call checklist caught a missing approver before I started. That saved me a week of redoing work.', 'Sample Buyer One', 'S. B., web designer', 'Email', 5, addDays(now, -11), 'yes', 1);
+  say('Useful, but I wish the payment table had more rows.', 'Sample Buyer Two', '', 'Payhip', 4, addDays(now, -6), 'no', 0);
   for (const ago of [34, 27, 21, 12, 9, 4]) {
     saveTransaction(db, paypal, { externalId: `demo:${n}`, date: addDays(now, -ago), description: `Sale: ${content.title}`, merchant: 'PayPal sales', cents: 828, labels: { kind: 'income' }, sourceKey: 'PAYPAL SALES', sourceName: 'PayPal sales' });
     db.run('UPDATE transactions SET product_id=? WHERE external_id=?', kit, `demo:${n++}`);

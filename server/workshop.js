@@ -42,7 +42,7 @@ const CONTENT = {
 
 const SYSTEM = `You help one person make small digital products to sell. They review everything before it goes on sale.
 
-Every product must be original and honest. Don't invent statistics, studies, testimonials, credentials or income claims. Don't use other people's brands, characters, lyrics or copyrighted text. Avoid topics where a mistake could hurt a buyer, such as medical, legal, tax or investment advice.
+Every product must be original and honest. Don't invent statistics, studies, testimonials, credentials or income claims, and don't say or imply that something was handmade or written by an expert. Don't use other people's brands, characters, lyrics or copyrighted text. Avoid topics where a mistake could hurt a buyer, such as medical, legal, tax or investment advice.
 
 Write plainly and specifically for the stated audience. A buyer should get something they can use the same day, not general advice they could find for free.`;
 
@@ -56,6 +56,12 @@ const BUILD = {
 Set unused fields to an empty string or empty list. Use plain text with no markdown, emoji or non-Latin characters.`,
   youtube: `Write a complete, ready-to-record package for one video of about 8 to 10 minutes: five title options (best first), a thumbnail idea, the full word-for-word script split into parts with what is on screen, the YouTube description, tags, and three moments to cut as short clips. Open on the most interesting concrete point, with no greeting. Narration is plain spoken text. The listing should describe this package for sale to creators.`,
   generator: `Build a complete, polished tool as one HTML file with its CSS and JavaScript inline. It runs in a sandbox with no network access, so use no external files, fonts, libraries, fetch, cookies or localStorage. It must work on phones and desktops, be usable by keyboard, handle empty and odd input, and let the buyer copy or download their result. Also write short buyer instructions covering how to open it.`,
+};
+const EASY = {
+  all: 'This product must be easy to use for people who want larger text and plain steps, whatever their age. Use everyday words, explain any term the first time, give one action per step, and never talk down to the reader or assume they are bad with technology. In the listing, describe these features (such as large print) without mentioning age.',
+  pdf: 'It is printed in large type, so keep tables to 3 columns, paragraphs to 3 sentences and table cells to a few words. Leave generous space to write.',
+  youtube: 'Write narration in short sentences at an unhurried pace. Say important names and numbers out loud and also show them on screen in large text.',
+  generator: 'Use body text of at least 18px, contrast of at least 7:1, buttons and fields at least 48px tall, and a visible label on every field. Never rely on colour, icons, hovering or placeholder text alone. Keep everything on one page in order, show errors in words beside the field, let people undo a reset, and include a large Print button with a clean printed layout.',
 };
 const LISTING = 'Also write the sales listing: a clear title, a description of exactly what the buyer gets, a fair price in US dollars, and up to 10 tags.';
 
@@ -179,7 +185,7 @@ ${list.map(([url, title], i) => `${i + 1}. ${title} (${url})`).join('\n')}
 }
 
 let suggesting = false;
-export async function suggestIdeas(db, about) {
+export async function suggestIdeas(db, about, { focus = '', easy = false } = {}) {
   if (suggesting) throw new UserError('Ideas are already on the way.');
   const past = db.all('SELECT title FROM products ORDER BY id DESC LIMIT 40').map((p) => `- ${p.title}`).join('\n');
   const prompt = `Suggest four different digital products this person could make and sell. Each must be one of:
@@ -194,7 +200,7 @@ Prefer a narrow audience with a specific, recurring problem over broad topics th
 - test_first: one cheap thing to do this week to check that people want it, before building it.
 - price_usd: a realistic price.
 
-<about_me>
+${focus ? `Make all four for this audience or niche. Pick problems these people really have, where a specific tool or document saves them time, money or mistakes:\n<focus>\n${focus}\n</focus>\n\n` : ''}${easy ? 'Every product should suit large print and simple, one-step-at-a-time use.\n\n' : ''}<about_me>
 ${about || 'Nothing specific. Choose things a beginner can sell.'}
 </about_me>
 
@@ -206,19 +212,20 @@ ${past || 'None'}
   db.setting('ideas_hold', hold);
   try {
     const { ideas } = await ask(db, { prompt, schema: Ideas, maxTokens, effort: 'medium', label: 'Product ideas' });
-    db.tx(() => ideas.forEach((i) => db.run(`INSERT INTO products (title,type,brief,audience,why,test_first,origin,price_cents,created) VALUES (?,?,?,?,?,?,'ai',?,?)`,
-      i.title, i.type, i.brief, i.audience, i.why, i.test_first, Math.max(0, Math.round(i.price_usd * 100)), today())));
+    db.tx(() => ideas.forEach((i) => db.run(`INSERT INTO products (title,type,brief,audience,why,test_first,origin,price_cents,created,easy) VALUES (?,?,?,?,?,?,'ai',?,?,?)`,
+      i.title, i.type, i.brief, i.audience, i.why, i.test_first, Math.max(0, Math.round(i.price_usd * 100)), today(), easy ? 1 : 0)));
     return ideas.length;
   } catch (e) { throw new UserError(explain(e), 502); } finally { suggesting = false; db.setting('ideas_hold', 0); }
 }
 
 /** Starts building and returns right away. `changes` revises the current version. */
-export function startBuild(db, id, filesDir, changes = '') {
+export function startBuild(db, id, filesDir, changes = '', easyChoice) {
   const p = db.get('SELECT * FROM products WHERE id=?', id);
   if (!p) throw new UserError('That product no longer exists.', 404);
   if (p.status === 'building') throw new UserError('This one is already being made.');
   if (!aiReady()) throw new UserError('AI is not set up yet. Add your Anthropic key to the .env file.');
-  let prompt = `Make this product.\n\n<product>\nTitle: ${p.title}\nWhat it is: ${p.brief || p.title}\nAudience: ${p.audience || 'Choose the most fitting audience'}\n</product>\n\n${BUILD[p.type]}\n\n${LISTING}`;
+  const easy = easyChoice ?? Boolean(p.easy);
+  let prompt = `Make this product.\n\n<product>\nTitle: ${p.title}\nWhat it is: ${p.brief || p.title}\nAudience: ${p.audience || 'Choose the most fitting audience'}\n</product>\n\n${BUILD[p.type]}\n\n${easy ? `${EASY.all} ${EASY[p.type]}\n\n` : ''}${LISTING}`;
   if (changes && p.content) {
     prompt += `\n\nThis is a revision. Return the whole product again with these changes made and everything else kept.\n\n<current_version>\n${p.content}\n</current_version>\n\n<changes>\n${changes}\n</changes>`;
   }
@@ -228,9 +235,9 @@ export function startBuild(db, id, filesDir, changes = '') {
   const finish = async () => {
     try {
       const content = await ask(db, { prompt, schema: CONTENT[p.type], maxTokens, effort: 'high', label: `${changes ? 'Revised' : 'Made'}: ${p.title}`, productId: id });
-      const files = await writeProduct(p.type, content, path.join(filesDir, String(id)));
-      db.run("UPDATE products SET status='review', hold_cents=0, content=?, files=?, price_cents=coalesce(price_cents,?) WHERE id=?",
-        JSON.stringify(content), JSON.stringify(files), Math.max(0, Math.round(content.listing.price_usd * 100)), id);
+      const files = await writeProduct(p.type, content, path.join(filesDir, String(id)), { easy });
+      db.run("UPDATE products SET status='review', easy=?, hold_cents=0, content=?, files=?, price_cents=coalesce(price_cents,?) WHERE id=?",
+        easy ? 1 : 0, JSON.stringify(content), JSON.stringify(files), Math.max(0, Math.round(content.listing.price_usd * 100)), id);
     } catch (e) {
       db.run('UPDATE products SET status=?, hold_cents=0, error=? WHERE id=?', p.status, explain(e), id);
     }

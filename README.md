@@ -72,6 +72,12 @@ The simplest route is to create a key in the [Claude Console](https://platform.c
 - **PayPal** is shown separately and isn't part of your budget until you move the money to your bank.
 - Only US dollars are supported.
 
+## Choosing who to sell to
+
+When you ask for ideas, name a group with a specific need, such as quilters or RV travelers. All four ideas are made for that group, and market checks use each idea's audience. The app remembers your choice.
+
+Tick **Easy to use** for large print, strong contrast, plain steps and printable pages. You can also switch it on or off when you make a product or ask for changes.
+
 ## Checking an idea before you make it
 
 Each idea on the Investing page has three steps:
@@ -81,6 +87,10 @@ Each idea on the Investing page has three steps:
 3. **Break-even.** The number of sales that covers what you spent plus the value of your time. Until you have sales, it assumes fees of 8.49% plus $0.49, based on Payhip's free plan and PayPal's usual US rate.
 
 After 30 days on sale, the app suggests keeping, changing or dropping the product. Passing every step makes a sale more likely, not certain.
+
+## Reviews and success stories
+
+Save what buyers tell you on the Investing page: their exact words, who said it, where it came from, and whether they agreed to be quoted. **Ask for a review** copies a short message to send to buyers, and **Copy approved quotes** copies only the quotes you have permission to use. Reviews stay on your computer and are never sent to AI. If you gave someone a free copy or anything else for a review, say so wherever you use it.
 
 ## Selling products
 

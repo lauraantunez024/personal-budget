@@ -13,6 +13,7 @@ import { applySync, syncBanks } from '../server/plaid.js';
 import { applyPaypal, syncPaypal } from '../server/paypal.js';
 import { startBuild, suggestIdeas, recoverBuilds, checkMarket } from '../server/workshop.js';
 import * as v from '../server/validate.js';
+import { reviews, saveReview } from '../server/reviews.js';
 import { schedule } from '../server/publish.js';
 import { createApp } from '../server/app.js';
 
@@ -271,6 +272,34 @@ test('market check: links come only from real search results, and searches are c
   assert.equal(b.investing(db).available, 500 - (6 + 2) - 6 - 6);
 });
 
+test('audience focus and easy to use reach the AI, and easy PDFs print larger', async () => {
+  const { db } = setup(100000); b.fundInvesting(db, 1000);
+  const seen = []; let s = await fakeAi({ ideas: [{ title: 'I', type: 'pdf', brief: 'b', audience: 'Quilters', why: 'w', test_first: 't', price_usd: 7 }] }, seen);
+  process.env.ANTHROPIC_BASE_URL = s.url;
+  await suggestIdeas(db, '', { focus: 'Quilters', easy: true }); s.close();
+  assert.match(seen[0].messages[0].content, /<focus>\nQuilters/);
+  const { id, easy } = db.get('SELECT id, easy FROM products'); assert.equal(easy, 1);
+  const pages = () => fs.readFileSync(path.join(tmp, String(id), 'product.pdf'), 'latin1').match(/\/Type \/Page\b/g).length;
+  s = await fakeAi(replies.pdf, seen); process.env.ANTHROPIC_BASE_URL = s.url;
+  await startBuild(db, id, tmp); const large = pages();
+  assert.match(seen[1].messages[0].content, /printed in large type/);
+  await startBuild(db, id, tmp, 'Standard layout', false); s.close();
+  assert.doesNotMatch(seen[2].messages[0].content, /printed in large type/);
+  assert.equal(db.get('SELECT easy FROM products').easy, 0);
+  assert.ok(large > pages());
+});
+
+test('reviews need a real source and survive their product being deleted', () => {
+  const { db } = setup(); const id = newProduct(db, 'pdf');
+  const r = { quote: 'Great', author: 'Dana', source: 'Email', date: today(), permission: 'no', product_id: id, rating: '5' };
+  for (const bad of [{ quote: ' ' }, { author: '' }, { source: '' }, { permission: 'maybe' }, { rating: 9 }, { date: addDays(today(), 1) }, { url: 'javascript:alert(1)' }]) assert.throws(() => saveReview(db, null, { ...r, ...bad }));
+  const rid = saveReview(db, null, r);
+  saveReview(db, rid, { ...r, permission: 'yes', story: 'on' });
+  db.run('DELETE FROM products WHERE id=?', id);
+  const [saved] = reviews(db);
+  assert.deepEqual([saved.permission, saved.story, saved.rating, saved.product_id], ['yes', 1, 5, null]);
+});
+
 test('demand test: the goal decides, and asking more people does not water it down', () => {
   const { db } = setup(); const id = newProduct(db, 'pdf');
   const state = () => v.testState(db.get('SELECT * FROM products WHERE id=?', id));
@@ -298,7 +327,7 @@ test('a budget made with the first version gains the new columns', async () => {
   const file = path.join(tmp, 'old', 'b.db'); let db = openDb(file);
   newProduct(db, 'pdf'); db.run("UPDATE products SET url='https://a.co', status='listed'"); db.close();
   const raw = new DatabaseSync(file);
-  for (const c of ['research', 'researched_on', 'test_method', 'test_goal', 'test_people', 'test_yes', 'test_asked', 'test_skipped', 'hours', 'listed_on']) raw.exec(`ALTER TABLE products DROP COLUMN ${c}`);
+  for (const c of ['research', 'researched_on', 'test_method', 'test_goal', 'test_people', 'test_yes', 'test_asked', 'test_skipped', 'hours', 'listed_on', 'easy']) raw.exec(`ALTER TABLE products DROP COLUMN ${c}`);
   raw.close(); db = openDb(file);
   assert.equal(db.get('SELECT listed_on FROM products').listed_on, today()); db.close();
 });

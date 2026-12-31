@@ -83,6 +83,12 @@ CREATE TABLE IF NOT EXISTS publish_tasks (
   platform TEXT NOT NULL, task TEXT NOT NULL, due TEXT NOT NULL,
   launch INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS reviews (
+  id INTEGER PRIMARY KEY, product_id INTEGER REFERENCES products(id) ON DELETE SET NULL,
+  quote TEXT NOT NULL, author TEXT NOT NULL, shown_as TEXT NOT NULL DEFAULT '', source TEXT NOT NULL, url TEXT,
+  rating INTEGER, date TEXT NOT NULL, permission TEXT NOT NULL CHECK (permission IN ('no','asked','yes')),
+  story INTEGER NOT NULL DEFAULT 0  -- 1 when they describe a result they got
+);
 CREATE TABLE IF NOT EXISTS paypal_moves (
   id INTEGER PRIMARY KEY, date TEXT NOT NULL, cents INTEGER NOT NULL,
   status TEXT NOT NULL DEFAULT 'planned' CHECK (status IN ('planned','done')),
@@ -100,6 +106,7 @@ export const CATEGORIES = [
 const ADDED = {
   research: 'TEXT', researched_on: 'TEXT', test_method: 'TEXT', test_goal: 'INTEGER', test_people: 'INTEGER', test_yes: 'INTEGER',
   test_asked: 'INTEGER', test_skipped: 'INTEGER NOT NULL DEFAULT 0', hours: 'REAL', listed_on: 'TEXT',
+  easy: 'INTEGER NOT NULL DEFAULT 0',
 };
 function migrate(db) {
   const have = new Set(db.prepare('PRAGMA table_info(products)').all().map((c) => c.name));

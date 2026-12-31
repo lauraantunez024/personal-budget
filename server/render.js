@@ -8,7 +8,8 @@ export const clean = (s) => [...String(s ?? '')].map((c) => SWAPS[c] ?? (c === '
 
 const INK = '#1b2430', SOFT = '#5b6675', RULE = '#cfd6de', ACCENT = '#1f4fa3', WASH = '#eef3fb';
 
-export function renderPdf(content, file) {
+// Large print sets body text at 15pt instead of 11, with darker greys and bigger boxes to tick.
+export function renderPdf(content, file, { easy = false } = {}) {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: 'LETTER', margins: { top: 72, bottom: 78, left: 72, right: 72 }, bufferPages: true, info: { Title: clean(content.title) } });
     const out = fs.createWriteStream(file);
@@ -16,11 +17,12 @@ export function renderPdf(content, file) {
     doc.pipe(out);
     const left = 72, width = doc.page.width - 144, bottom = () => doc.page.height - 78;
     const room = (h) => { if (doc.y + h > bottom()) doc.addPage(); };
-    const font = (name, size, color = INK) => doc.font(name).fontSize(size).fillColor(color);
+    const k = easy ? 1.36 : 1, soft = easy ? INK : SOFT, rule = easy ? SOFT : RULE;
+    const font = (name, size, color = INK) => doc.font(name).fontSize(size < 12 ? size * k : size).fillColor(color);
 
     doc.rect(0, 0, doc.page.width, 14).fill(ACCENT);
     font('Helvetica-Bold', 34).text(clean(content.title), left, 230, { width, lineGap: 2 });
-    font('Helvetica', 15, SOFT).moveDown(0.6).text(clean(content.subtitle), { width, lineGap: 3 });
+    font('Helvetica', 15, soft).moveDown(0.6).text(clean(content.subtitle), { width, lineGap: 3 });
 
     doc.addPage();
     for (const [n, section] of content.sections.entries()) {
@@ -49,16 +51,16 @@ export function renderPdf(content, file) {
         if (text) b.type === 'paragraph' ? font('Helvetica', 11).text(text, { width, lineGap: 3.5 }) : lead(text);
         if (b.type === 'bullets' || b.type === 'checklist') for (const item of items) {
           font('Helvetica', 11);
-          room(doc.heightOfString(item, { width: width - 24, lineGap: 3 }) + 6);
+          room(doc.heightOfString(item, { width: width - 24 * k, lineGap: 3 }) + 6);
           const y = doc.y;
-          if (b.type === 'checklist') doc.lineWidth(1).roundedRect(left + 1, y, 10, 10, 2).stroke(SOFT);
-          else doc.circle(left + 5, y + 5, 2).fill(ACCENT);
-          doc.fillColor(INK).text(item, left + 24, y, { width: width - 24, lineGap: 3 });
-          doc.y += 5; doc.x = left;
+          if (b.type === 'checklist') doc.lineWidth(1).roundedRect(left + 1, y, 10 * k, 10 * k, 2).stroke(soft);
+          else doc.circle(left + 5, y + 5 * k, 2 * k).fill(ACCENT);
+          doc.fillColor(INK).text(item, left + 24 * k, y, { width: width - 24 * k, lineGap: 3 });
+          doc.y += 5 * k; doc.x = left;
         }
         if (b.type === 'writing_lines') for (let i = 0; i < 4; i++) {
-          room(28); doc.y += 26;
-          doc.lineWidth(0.7).moveTo(left, doc.y).lineTo(left + width, doc.y).stroke(RULE);
+          room(28 * k); doc.y += 26 * k;
+          doc.lineWidth(0.7).moveTo(left, doc.y).lineTo(left + width, doc.y).stroke(rule);
         }
       }
       doc.x = left; doc.y += b.type === 'table' || b.type === 'callout' ? 16 : 10;
@@ -78,7 +80,7 @@ export function renderPdf(content, file) {
         const y = doc.y;
         if (!i) doc.rect(left, y, width, h).fill(WASH);
         r.forEach((c, k) => doc.fillColor(INK).text(c, left + k * w + 7, y + 8, { width: w - 14 }));
-        doc.lineWidth(0.7).moveTo(left, y + h).lineTo(left + width, y + h).stroke(RULE);
+        doc.lineWidth(0.7).moveTo(left, y + h).lineTo(left + width, y + h).stroke(rule);
         doc.y = y + h;
       });
     }
@@ -87,7 +89,7 @@ export function renderPdf(content, file) {
     for (let i = 1; i < count; i++) {
       doc.switchToPage(i);
       doc.page.margins.bottom = 0; // otherwise writing in the footer starts a new page
-      font('Helvetica', 9, SOFT).text(String(i), left, doc.page.height - 48, { width, align: 'center', lineBreak: false });
+      font('Helvetica', 9, soft).text(String(i), left, doc.page.height - 48, { width, align: 'center', lineBreak: false });
     }
     doc.end();
   });
@@ -96,13 +98,13 @@ export function renderPdf(content, file) {
 const listing = (l) => `TITLE\n${l.title}\n\nSUGGESTED PRICE\n$${l.price_usd}\n\nDESCRIPTION\n${l.description}\n\nTAGS\n${l.tags.join(', ')}\n`;
 
 // Writes a product's files and returns [{name, label}].
-export async function writeProduct(type, content, dir) {
+export async function writeProduct(type, content, dir, { easy = false } = {}) {
   fs.mkdirSync(dir, { recursive: true });
   const put = (name, text) => fs.writeFileSync(`${dir}/${name}`, text);
   const files = [];
   if (type === 'pdf') {
-    await renderPdf(content, `${dir}/product.pdf`);
-    files.push({ name: 'product.pdf', label: 'PDF' });
+    await renderPdf(content, `${dir}/product.pdf`, { easy });
+    files.push({ name: 'product.pdf', label: easy ? 'Large-print PDF' : 'PDF' });
   } else if (type === 'youtube') {
     put('video-package.md', [
       `# ${content.titles[0]}`, '## Other title options', ...content.titles.slice(1).map((t) => `- ${t}`),

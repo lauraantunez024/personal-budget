@@ -9,6 +9,7 @@ import { saveTransaction, relabel, categoryId } from './ledger.js';
 import { previewCsv, importCsv, toCsv } from './csv.js';
 import { plaidReady, linkToken, exchange, syncBanks } from './plaid.js';
 import { paypalReady, syncPaypal } from './paypal.js';
+import * as feedback from './reviews.js';
 import * as validate from './validate.js';
 import * as publish from './publish.js';
 import { aiReady, suggestIdeas, startBuild, checkMarket, isResearching, TYPES } from './workshop.js';
@@ -64,9 +65,9 @@ export function createApp(db, { filesDir, demo = false }) {
         AND NOT EXISTS (SELECT 1 FROM transactions o WHERE o.cents=-t.cents AND o.kind='transfer' AND o.account_id<>t.account_id AND abs(julianday(o.date)-julianday(t.date))<=5)
         ORDER BY t.date DESC`, month),
       investing: {
-        ...budget.investing(db), types: TYPES, methods: validate.METHODS, hourly: hourly(), platforms: publish.platforms(db), tasks: publish.tasks(db), interests: db.setting('interests') ?? '',
+        ...budget.investing(db), types: TYPES, reviews: feedback.reviews(db), permissions: feedback.PERMISSION, methods: validate.METHODS, hourly: hourly(), platforms: publish.platforms(db), tasks: publish.tasks(db), interests: db.setting('interests') ?? '', focus: db.setting('focus') ?? '', easy: db.setting('easy') === '1',
         costLog: db.all('SELECT * FROM invest_costs ORDER BY id DESC LIMIT 30'),
-        products: db.all(`SELECT p.id, p.title, p.type, p.brief, p.audience, p.why, p.test_first, p.origin, p.status, p.price_cents, p.url, p.files, p.error, p.research, p.researched_on, p.test_method, p.test_goal, p.test_people, p.test_yes, p.test_asked, p.test_skipped, p.hours, p.listed_on,
+        products: db.all(`SELECT p.id, p.title, p.type, p.brief, p.audience, p.why, p.test_first, p.origin, p.status, p.price_cents, p.url, p.files, p.error, p.research, p.researched_on, p.test_method, p.test_goal, p.test_people, p.test_yes, p.test_asked, p.test_skipped, p.hours, p.listed_on, p.easy,
             coalesce((SELECT sum(cents) FROM invest_costs c WHERE c.product_id=p.id),0) AS cost,
             coalesce((SELECT sum(cents) FROM transactions t WHERE t.product_id=p.id AND t.kind='income'),0) AS earned,
             (SELECT count(*) FROM transactions t WHERE t.product_id=p.id AND t.kind='income' AND t.cents>0) AS sales
@@ -180,15 +181,17 @@ export function createApp(db, { filesDir, demo = false }) {
   send('post', '/invest/ideas', async ({ body }) => {
     if (!aiReady()) throw new UserError('AI is not set up yet. Add your Anthropic key to the .env file.');
     db.setting('interests', text(body.about, 2000));
-    return { count: await suggestIdeas(db, text(body.about, 2000)) };
+    db.setting('focus', text(body.focus, 500));
+    db.setting('easy', body.easy ? 1 : 0);
+    return { count: await suggestIdeas(db, text(body.about, 2000), { focus: text(body.focus, 500), easy: Boolean(body.easy) }) };
   });
   send('post', '/products', ({ body: b }) => {
     if (!text(b.title) || !TYPES[b.type]) throw new UserError('Give your idea a name and a type.');
-    return { id: db.insert("INSERT INTO products (title,type,brief,audience,origin,created) VALUES (?,?,?,?,'mine',?)", text(b.title, 200), b.type, text(b.brief), text(b.audience, 300), today()) };
+    return { id: db.insert("INSERT INTO products (title,type,brief,audience,origin,created,easy) VALUES (?,?,?,?,'mine',?,?)", text(b.title, 200), b.type, text(b.brief), text(b.audience, 300), today(), b.easy ? 1 : 0) };
   });
   send('post', '/products/:id/build', (req) => {
     const skipped = validate.requireTest(product(req), req.body.skip_test === true);
-    startBuild(db, id(req), filesDir, text(req.body.changes));
+    startBuild(db, id(req), filesDir, text(req.body.changes), typeof req.body.easy === 'boolean' ? req.body.easy : undefined);
     if (skipped) db.run('UPDATE products SET test_skipped=1 WHERE id=?', id(req));
   });
   send('patch', '/products/:id', (req) => {
@@ -216,6 +219,9 @@ export function createApp(db, { filesDir, demo = false }) {
     for (const n of [hourly_cents, price_cents]) if (!Number.isSafeInteger(n) || n < 0) throw new UserError('Enter amounts of zero or more.');
     db.tx(() => { db.run('UPDATE products SET hours=?, price_cents=? WHERE id=?', hours, price_cents, p.id); db.setting('hourly_cents', hourly_cents); });
   });
+  send('post', '/reviews', ({ body }) => ({ id: feedback.saveReview(db, null, body) }));
+  send('patch', '/reviews/:id', (req) => feedback.saveReview(db, id(req), req.body));
+  send('delete', '/reviews/:id', (req) => { db.run('DELETE FROM reviews WHERE id=?', id(req)); });
   send('patch', '/tasks/:id', (req) => publish.updateTask(db, id(req), req.body));
   send('patch', '/platforms/:name', (req) => publish.setPlatform(db, req.params.name, req.body.ready));
   send('delete', '/products/:id', (req) => {
