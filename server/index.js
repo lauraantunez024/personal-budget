@@ -11,7 +11,8 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const envFile = path.join(root, '.env');
 if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
 // Empty lines left over from .env.example mean "not set".
-for (const k of ['ANTHROPIC_API_KEY', 'PLAID_CLIENT_ID', 'PLAID_SECRET', 'PAYPAL_CLIENT_ID', 'PAYPAL_SECRET']) if (process.env[k] === '') delete process.env[k];
+for (const k of ['ANTHROPIC_API_KEY', 'PLAID_CLIENT_ID', 'PLAID_SECRET', 'PAYPAL_CLIENT_ID', 'PAYPAL_SECRET',
+  'YOUTUBE_API_KEY', 'REDDIT_CLIENT_ID', 'REDDIT_SECRET', 'X_BEARER_TOKEN', 'ETSY_API_KEY', 'ETSY_SHARED_SECRET']) if (process.env[k] === '') delete process.env[k];
 
 const demo = process.argv.includes('--demo');
 const dir = path.join(root, 'data', demo ? 'demo' : 'real');

@@ -1,4 +1,5 @@
 import { UserError, today, addDays } from './util.js';
+import { readResearch } from './research.js';
 
 export const METHODS = { preorder: 'Paid pre-orders', signup: 'Sign-ups to hear when it launches', ask: 'People who say they would buy' };
 const TRIAL_DAYS = 30;
@@ -53,7 +54,7 @@ export function verdict(p, money) {
 
 export function annotate(p, hourly) {
   const money = breakEven(p, hourly);
-  return { ...p, test: testState(p), breakEven: money, verdict: verdict(p, money), research: p.research ? JSON.parse(p.research) : null };
+  return { ...p, test: testState(p), breakEven: money, verdict: verdict(p, money), research: readResearch(p.research) };
 }
 
 /** Making something that hasn't passed its test is allowed, but only on purpose. */

@@ -11,8 +11,10 @@ import * as b from '../server/budget.js';
 import { importCsv, previewCsv, parseDate, toCsv } from '../server/csv.js';
 import { applySync, syncBanks } from '../server/plaid.js';
 import { applyPaypal, syncPaypal } from '../server/paypal.js';
-import { startBuild, suggestIdeas, recoverBuilds, checkMarket } from '../server/workshop.js';
+import { startBuild, suggestIdeas, recoverBuilds } from '../server/workshop.js';
 import * as v from '../server/validate.js';
+import { checkMarket, decide, readResearch } from '../server/research.js';
+import { collect } from '../server/sources.js';
 import { reviews, saveReview } from '../server/reviews.js';
 import { schedule } from '../server/publish.js';
 import { createApp } from '../server/app.js';
@@ -244,32 +246,86 @@ test('AI: suggestions are saved and your finances are never sent', async () => {
   assert.match(JSON.stringify(seen), /I bake/);
 });
 
-test('market check: links come only from real search results, and searches are charged', async () => {
+const KEYS = ['YOUTUBE_API_KEY', 'REDDIT_CLIENT_ID', 'REDDIT_SECRET', 'X_BEARER_TOKEN', 'ETSY_API_KEY', 'ETSY_SHARED_SECRET'];
+const plan = { problems: ['quilt yardage math', 'fabric waste'], products: ['quilt calculator', 'yardage chart'], sites: ['crafts', 'not-a-site'], technical: true };
+// Stand-ins shaped like each site's documented replies.
+const internet = (calls = [], fail = {}) => async (url, options = {}) => {
+  const u = new URL(url); calls.push({ u, options });
+  const reply = (body, status = 200) => new Response(JSON.stringify(body), { status });
+  if (fail[u.host]) return reply({}, fail[u.host]);
+  if (u.host === 'api.stackexchange.com') return reply({ items: [{ title: 'How much fabric &amp; batting?', link: 'https://crafts.stackexchange.com/q/1', view_count: 4200, answer_count: 2, owner: { display_name: 'SECRETUSER' } }] });
+  if (u.host === 'hn.algolia.com') return reply({ hits: [{ objectID: '7', title: 'Show HN: Quilt', points: 5, num_comments: 3, author: 'SECRETUSER' }] });
+  if (u.pathname.endsWith('/search') && u.host.startsWith('youtube')) return reply({ items: [{ id: { videoId: 'v1' } }] });
+  if (u.pathname.endsWith('/videos')) return reply({ items: [{ id: 'v1', snippet: { title: 'Yardage', publishedAt: '2026-05-01T00:00:00Z', channelTitle: 'SECRETUSER' }, statistics: { viewCount: '12000', commentCount: '40' } }] });
+  if (u.pathname.endsWith('/access_token')) return reply({ access_token: 'tok' });
+  if (u.host === 'oauth.reddit.com') return reply({ data: { children: [{ data: { title: 'Need a calculator', subreddit: 'quilting', permalink: '/r/quilting/1', num_comments: 30, score: 12, selftext: 'I waste fabric', author: 'SECRETUSER' } }, { data: { title: 'nsfw', over_18: true, permalink: '/x' } }] } });
+  if (u.host === 'api.x.com') return reply({ data: [{ id: '55', text: 'ugh yardage', author_id: 'SECRETUSER', public_metrics: { like_count: 1, reply_count: 0 } }] });
+  if (u.host === 'openapi.etsy.com') return reply({ count: 812, results: [{ title: 'Quilt chart', url: 'https://www.etsy.com/listing/1', num_favorers: 340, price: { amount: 650, divisor: 100, currency_code: 'USD' } }] });
+  throw new Error(`unexpected ${url}`);
+};
+
+test('sources: each is read correctly, usernames are dropped, and one failing leaves the rest', async () => {
+  for (const k of KEYS) process.env[k] = 'k';
+  try {
+    const calls = [], all = await collect(plan, internet(calls));
+    assert.deepEqual(all.map((s) => [s.id, s.error, s.items.length]), ['stack', 'hn', 'youtube', 'reddit', 'x', 'etsy'].map((i) => [i, '', 1]));
+    const by = Object.fromEntries(all.map((s) => [s.id, s]));
+    assert.match(by.stack.metric, /1 related questions, read 4,200 times/); assert.equal(by.stack.items[0].title, 'How much fabric & batting?');
+    assert.match(by.youtube.metric, /12,000 views/); assert.match(by.etsy.metric, /812 listings.*\$6\.50.*340/);
+    assert.equal(by.x.cents, 1); // two posts read at half a cent each
+    assert.doesNotMatch(JSON.stringify(all), /SECRETUSER|nsfw/);
+    assert.ok(calls.every((c) => c.u.searchParams.get('site') !== 'not-a-site'));
+    assert.equal(calls.find((c) => c.u.host === 'openapi.etsy.com').options.headers['x-api-key'], 'k:k');
+    const some = await collect(plan, internet([], { 'oauth.reddit.com': 403, 'api.x.com': 402 }));
+    assert.match(some.find((s) => s.id === 'reddit').error, /approval/); assert.match(some.find((s) => s.id === 'x').error, /credit/);
+    assert.equal(some.filter((s) => !s.error).length, 4);
+  } finally { for (const k of KEYS) delete process.env[k]; }
+  const free = await collect({ ...plan, technical: false }, internet());
+  assert.deepEqual(free.map((s) => s.id), ['stack', 'hn']); assert.ok(free[1].skipped);
+});
+
+test('decision: paying buyers matter most, and thin evidence is never a yes', () => {
+  const d = (paying, problem, interest, gap, reach) => decide(Object.fromEntries(Object.entries({ paying, problem, interest, gap, reach }).map(([k, rating]) => [k, { rating }]))).decision;
+  assert.equal(d('strong', 'fair', 'fair', 'fair', 'fair'), 'test');
+  assert.equal(d('weak', 'strong', 'strong', 'strong', 'strong'), 'mixed');
+  assert.equal(d('unknown', 'strong', 'strong', 'strong', 'strong'), 'more');
+  assert.equal(d('strong', 'strong', 'unknown', 'unknown', 'unknown'), 'more');
+  assert.equal(d('none', 'weak', 'weak', 'none', 'fair'), 'skip');
+  assert.equal(readResearch('{"signal":"weak","findings":[]}').decision, 'skip');
+});
+
+test('market check: every rating and fact needs something really found, and all costs are charged', async () => {
   const { db } = setup(100000); const id = newProduct(db, 'pdf');
-  await assert.rejects(() => checkMarket(db, id), /needs \$1\.00/);
-  b.fundInvesting(db, 500);
-  const seen = []; let turn = 0;
+  await assert.rejects(() => checkMarket(db, id), /needs \$1\.50/);
+  b.fundInvesting(db, 500); db.run("UPDATE products SET own_notes='My guild asks for this'");
+  const score = (rating, ...sources) => ({ rating, reason: 'r', sources });
+  const verdict = { summary: 's', gap: '', against: 'a', next: 'n', price_low_usd: 5, price_high_usd: 12,
+    scores: { paying: score('strong', 1), problem: score('strong', 2), interest: score('fair', 2), gap: score('strong', 99), reach: score('strong') },
+    findings: [{ point: 'real', source: 1 }, { point: 'made up', source: 99 }, { point: 'mine', source: 3 }] };
+  const seen = [];
   const s = await listen(async (req, res) => {
     let body = ''; for await (const c of req) body += c;
-    const q = JSON.parse(body); seen.push(q); turn++;
-    const summary = { signal: 'strong', summary: 's', gap: '', price_low_usd: 5, price_high_usd: 12, findings: [{ point: 'real', source: 1 }, { point: 'made up', source: 9 }] };
-    const blocks = turn === 1 ? [{ type: 'server_tool_use', id: 'srv1', name: 'web_search', input: { query: 'x' } },
+    const q = JSON.parse(body); seen.push(q);
+    const first = q.tools && q.messages.length === 1;
+    const blocks = first ? [{ type: 'server_tool_use', id: 'srv1', name: 'web_search', input: { query: 'x' } },
       { type: 'web_search_tool_result', tool_use_id: 'srv1', content: [{ type: 'web_search_result', url: 'https://shop.example/a', title: 'Shop', encrypted_content: 'e', page_age: null }, { type: 'web_search_result', url: 'javascript:alert(1)', title: 'Bad', encrypted_content: 'e', page_age: null }] }]
-      : [{ type: 'text', text: turn === 2 ? 'notes' : JSON.stringify(summary) }];
+      : [{ type: 'text', text: q.tools ? 'notes' : JSON.stringify(q.messages[0].content.startsWith('Plan') ? { ...plan, technical: false } : verdict) }];
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     const send = (type, data) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
     send('message_start', { message: { id: 'm', type: 'message', role: 'assistant', model: 'x', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 10000, output_tokens: 1 } } });
     blocks.forEach((content_block, index) => { send('content_block_start', { index, content_block }); send('content_block_stop', { index }); });
-    send('message_delta', { delta: { stop_reason: turn === 1 ? 'pause_turn' : 'end_turn', stop_sequence: null }, usage: { output_tokens: 1000, ...(turn === 1 ? { server_tool_use: { web_search_requests: 2 } } : {}) } });
+    send('message_delta', { delta: { stop_reason: first ? 'pause_turn' : 'end_turn', stop_sequence: null }, usage: { output_tokens: 1000, ...(first ? { server_tool_use: { web_search_requests: 2 } } : {}) } });
     send('message_stop', {}); res.end();
   });
   process.env.ANTHROPIC_BASE_URL = s.url;
-  const r = await checkMarket(db, id).finally(s.close);
-  assert.deepEqual(r.findings, [{ point: 'real', url: 'https://shop.example/a', title: 'Shop' }]);
-  assert.deepEqual([r.low, r.high], [500, 1200]);
-  assert.equal(seen[1].messages.length, 2); // a paused search carries on where it stopped
-  assert.doesNotMatch(JSON.stringify(seen[2]), /javascript/);
-  assert.equal(b.investing(db).available, 500 - (6 + 2) - 6 - 6);
+  const r = await checkMarket(db, id, internet()).finally(s.close);
+  assert.deepEqual(r.findings.map((f) => [f.point, f.url]), [['real', 'https://shop.example/a'], ['mine', null]]);
+  assert.deepEqual([r.scores.gap.rating, r.scores.reach.rating], ['unknown', 'unknown']);
+  assert.deepEqual([r.decision, r.score, r.low, r.high], ['test', 90, 500, 1200]);
+  const last = seen.at(-1).messages[0].content;
+  assert.match(last, /My guild asks for this/); assert.doesNotMatch(last, /javascript:/);
+  assert.equal(seen.filter((q) => q.tools)[1].messages.length, 2); // a paused search carries on where it stopped
+  assert.equal(b.investing(db).available, 500 - 6 * 4 - 2); // four AI requests and two web searches
 });
 
 test('audience focus and easy to use reach the AI, and easy PDFs print larger', async () => {
@@ -327,7 +383,7 @@ test('a budget made with the first version gains the new columns', async () => {
   const file = path.join(tmp, 'old', 'b.db'); let db = openDb(file);
   newProduct(db, 'pdf'); db.run("UPDATE products SET url='https://a.co', status='listed'"); db.close();
   const raw = new DatabaseSync(file);
-  for (const c of ['research', 'researched_on', 'test_method', 'test_goal', 'test_people', 'test_yes', 'test_asked', 'test_skipped', 'hours', 'listed_on', 'easy']) raw.exec(`ALTER TABLE products DROP COLUMN ${c}`);
+  for (const c of ['research', 'researched_on', 'test_method', 'test_goal', 'test_people', 'test_yes', 'test_asked', 'test_skipped', 'hours', 'listed_on', 'easy', 'own_notes']) raw.exec(`ALTER TABLE products DROP COLUMN ${c}`);
   raw.close(); db = openDb(file);
   assert.equal(db.get('SELECT listed_on FROM products').listed_on, today()); db.close();
 });

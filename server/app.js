@@ -11,8 +11,10 @@ import { plaidReady, linkToken, exchange, syncBanks } from './plaid.js';
 import { paypalReady, syncPaypal } from './paypal.js';
 import * as feedback from './reviews.js';
 import * as validate from './validate.js';
+import { checkMarket, isResearching, researchHold, FACTORS } from './research.js';
+import { sourceList } from './sources.js';
 import * as publish from './publish.js';
-import { aiReady, suggestIdeas, startBuild, checkMarket, isResearching, TYPES } from './workshop.js';
+import { aiReady, suggestIdeas, startBuild, TYPES } from './workshop.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const isMonth = (m) => /^\d{4}-(0[1-9]|1[0-2])$/.test(m ?? '');
@@ -65,9 +67,9 @@ export function createApp(db, { filesDir, demo = false }) {
         AND NOT EXISTS (SELECT 1 FROM transactions o WHERE o.cents=-t.cents AND o.kind='transfer' AND o.account_id<>t.account_id AND abs(julianday(o.date)-julianday(t.date))<=5)
         ORDER BY t.date DESC`, month),
       investing: {
-        ...budget.investing(db), types: TYPES, reviews: feedback.reviews(db), permissions: feedback.PERMISSION, methods: validate.METHODS, hourly: hourly(), platforms: publish.platforms(db), tasks: publish.tasks(db), interests: db.setting('interests') ?? '', focus: db.setting('focus') ?? '', easy: db.setting('easy') === '1',
+        ...budget.investing(db), types: TYPES, sources: sourceList(), researchHold: researchHold(), factors: Object.fromEntries(Object.entries(FACTORS).map(([k, f]) => [k, f.name])), reviews: feedback.reviews(db), permissions: feedback.PERMISSION, methods: validate.METHODS, hourly: hourly(), platforms: publish.platforms(db), tasks: publish.tasks(db), interests: db.setting('interests') ?? '', focus: db.setting('focus') ?? '', easy: db.setting('easy') === '1',
         costLog: db.all('SELECT * FROM invest_costs ORDER BY id DESC LIMIT 30'),
-        products: db.all(`SELECT p.id, p.title, p.type, p.brief, p.audience, p.why, p.test_first, p.origin, p.status, p.price_cents, p.url, p.files, p.error, p.research, p.researched_on, p.test_method, p.test_goal, p.test_people, p.test_yes, p.test_asked, p.test_skipped, p.hours, p.listed_on, p.easy,
+        products: db.all(`SELECT p.id, p.title, p.type, p.brief, p.audience, p.why, p.test_first, p.origin, p.status, p.price_cents, p.url, p.files, p.error, p.research, p.researched_on, p.test_method, p.test_goal, p.test_people, p.test_yes, p.test_asked, p.test_skipped, p.hours, p.listed_on, p.easy, p.own_notes,
             coalesce((SELECT sum(cents) FROM invest_costs c WHERE c.product_id=p.id),0) AS cost,
             coalesce((SELECT sum(cents) FROM transactions t WHERE t.product_id=p.id AND t.kind='income'),0) AS earned,
             (SELECT count(*) FROM transactions t WHERE t.product_id=p.id AND t.kind='income' AND t.cents>0) AS sales
@@ -211,6 +213,7 @@ export function createApp(db, { filesDir, demo = false }) {
     db.run('UPDATE products SET price_cents=?, url=?, status=? WHERE id=?', price_cents, url, status, p.id);
   });
   send('post', '/products/:id/market', (req) => checkMarket(db, id(req)));
+  send('post', '/products/:id/notes', (req) => { db.run('UPDATE products SET own_notes=? WHERE id=?', text(req.body.notes), product(req).id); });
   send('post', '/products/:id/test', (req) => validate.planTest(db, product(req).id, req.body));
   send('post', '/products/:id/test/result', (req) => validate.recordTest(db, product(req).id, req.body));
   send('post', '/products/:id/effort', (req) => {
