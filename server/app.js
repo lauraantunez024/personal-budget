@@ -9,6 +9,7 @@ import { saveTransaction, relabel, categoryId } from './ledger.js';
 import { previewCsv, importCsv, toCsv } from './csv.js';
 import { plaidReady, linkToken, exchange, syncBanks } from './plaid.js';
 import { paypalReady, syncPaypal } from './paypal.js';
+import * as insight from './learn.js';
 import * as feedback from './reviews.js';
 import * as validate from './validate.js';
 import { checkMarket, isResearching, researchHold, FACTORS } from './research.js';
@@ -57,7 +58,16 @@ export function createApp(db, { filesDir, demo = false }) {
     return p;
   };
 
+  const allProducts = () => db.all(`SELECT p.id, p.title, p.type, p.brief, p.audience, p.why, p.test_first, p.origin, p.status, p.price_cents, p.url, p.files, p.error, p.research, p.researched_on, p.test_method, p.test_goal, p.test_people, p.test_yes, p.test_asked, p.test_skipped, p.hours, p.listed_on, p.easy, p.own_notes, p.niche, p.lesson, p.parent_id,
+    coalesce((SELECT sum(cents) FROM invest_costs c WHERE c.product_id=p.id),0) AS cost,
+    coalesce((SELECT sum(cents) FROM transactions t WHERE t.product_id=p.id AND t.kind='income'),0) AS earned,
+    (SELECT count(*) FROM transactions t WHERE t.product_id=p.id AND t.kind='income' AND t.cents>0) AS sales,
+    coalesce((SELECT sum(cents) FROM transactions t WHERE t.product_id=p.id AND t.kind='income' AND t.date>=?),0) AS recent,
+    coalesce((SELECT sum(cents) FROM transactions t WHERE t.product_id=p.id AND t.kind='income' AND t.date BETWEEN ? AND ?),0) AS before
+  FROM products p ORDER BY p.id DESC`, ...insight.salesWindows()).map((p) => ({ ...validate.annotate(p, hourly()), files: JSON.parse(p.files) }));
+
   get('/state', (req) => {
+    const made = allProducts();
     const month = isMonth(req.query.month) ? req.query.month : today().slice(0, 7);
     return {
       demo, today: today(), summary: budget.monthSummary(db, month), plan: budget.plan(db), envelopes: budget.envelopes(db),
@@ -69,11 +79,8 @@ export function createApp(db, { filesDir, demo = false }) {
       investing: {
         ...budget.investing(db), types: TYPES, sources: sourceList(), researchHold: researchHold(), factors: Object.fromEntries(Object.entries(FACTORS).map(([k, f]) => [k, f.name])), reviews: feedback.reviews(db), permissions: feedback.PERMISSION, methods: validate.METHODS, hourly: hourly(), platforms: publish.platforms(db), tasks: publish.tasks(db), interests: db.setting('interests') ?? '', focus: db.setting('focus') ?? '', easy: db.setting('easy') === '1',
         costLog: db.all('SELECT * FROM invest_costs ORDER BY id DESC LIMIT 30'),
-        products: db.all(`SELECT p.id, p.title, p.type, p.brief, p.audience, p.why, p.test_first, p.origin, p.status, p.price_cents, p.url, p.files, p.error, p.research, p.researched_on, p.test_method, p.test_goal, p.test_people, p.test_yes, p.test_asked, p.test_skipped, p.hours, p.listed_on, p.easy, p.own_notes,
-            coalesce((SELECT sum(cents) FROM invest_costs c WHERE c.product_id=p.id),0) AS cost,
-            coalesce((SELECT sum(cents) FROM transactions t WHERE t.product_id=p.id AND t.kind='income'),0) AS earned,
-            (SELECT count(*) FROM transactions t WHERE t.product_id=p.id AND t.kind='income' AND t.cents>0) AS sales
-          FROM products p ORDER BY p.id DESC`).map((p) => ({ ...validate.annotate(p, hourly()), files: JSON.parse(p.files) })),
+        products: made.map((p) => ({ ...p, record: p.status === 'idea' ? insight.trackRecord(p, made, TYPES) : null })),
+        learn: insight.learn(made, TYPES, db.get("SELECT count(*) n FROM transactions t JOIN accounts a ON a.id=t.account_id WHERE a.kind='paypal' AND t.kind='income' AND t.cents>0 AND t.product_id IS NULL").n),
       },
       paypal: {
         moves: db.all('SELECT * FROM paypal_moves ORDER BY id DESC LIMIT 20'), lastSync: db.setting('paypal_last_sync') ?? null,
@@ -183,9 +190,12 @@ export function createApp(db, { filesDir, demo = false }) {
   send('post', '/invest/ideas', async ({ body }) => {
     if (!aiReady()) throw new UserError('AI is not set up yet. Add your Anthropic key to the .env file.');
     db.setting('interests', text(body.about, 2000));
-    db.setting('focus', text(body.focus, 500));
+    const made = allProducts(), parent = body.parent ? made.find((p) => p.id === Number(body.parent)) : null;
+    if (body.parent && !parent) throw new UserError('That product no longer exists.', 404);
+    const focus = parent ? parent.niche || parent.audience : text(body.focus, 500);
+    if (!parent) db.setting('focus', focus); // following up one product shouldn't change your usual audience
     db.setting('easy', body.easy ? 1 : 0);
-    return { count: await suggestIdeas(db, text(body.about, 2000), { focus: text(body.focus, 500), easy: Boolean(body.easy) }) };
+    return { count: await suggestIdeas(db, text(body.about, 2000), { focus, easy: Boolean(body.easy), parent, results: body.learn ? insight.forAi(made, TYPES) : '' }) };
   });
   send('post', '/products', ({ body: b }) => {
     if (!text(b.title) || !TYPES[b.type]) throw new UserError('Give your idea a name and a type.');
@@ -214,6 +224,7 @@ export function createApp(db, { filesDir, demo = false }) {
   });
   send('post', '/products/:id/market', (req) => checkMarket(db, id(req)));
   send('post', '/products/:id/notes', (req) => { db.run('UPDATE products SET own_notes=? WHERE id=?', text(req.body.notes), product(req).id); });
+  send('post', '/products/:id/lesson', (req) => { db.run('UPDATE products SET lesson=? WHERE id=?', text(req.body.lesson, 1000), product(req).id); });
   send('post', '/products/:id/test', (req) => validate.planTest(db, product(req).id, req.body));
   send('post', '/products/:id/test/result', (req) => validate.recordTest(db, product(req).id, req.body));
   send('post', '/products/:id/effort', (req) => {

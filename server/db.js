@@ -107,6 +107,7 @@ const ADDED = {
   research: 'TEXT', researched_on: 'TEXT', test_method: 'TEXT', test_goal: 'INTEGER', test_people: 'INTEGER', test_yes: 'INTEGER',
   test_asked: 'INTEGER', test_skipped: 'INTEGER NOT NULL DEFAULT 0', hours: 'REAL', listed_on: 'TEXT',
   easy: 'INTEGER NOT NULL DEFAULT 0', own_notes: "TEXT NOT NULL DEFAULT ''",
+  niche: "TEXT NOT NULL DEFAULT ''", lesson: "TEXT NOT NULL DEFAULT ''", parent_id: 'INTEGER REFERENCES products(id) ON DELETE SET NULL',
 };
 function migrate(db) {
   const have = new Set(db.prepare('PRAGMA table_info(products)').all().map((c) => c.name));

@@ -15,6 +15,7 @@ import { startBuild, suggestIdeas, recoverBuilds } from '../server/workshop.js';
 import * as v from '../server/validate.js';
 import { checkMarket, decide, readResearch } from '../server/research.js';
 import { collect } from '../server/sources.js';
+import { learn, trackRecord, forAi } from '../server/learn.js';
 import { reviews, saveReview } from '../server/reviews.js';
 import { schedule } from '../server/publish.js';
 import { createApp } from '../server/app.js';
@@ -378,12 +379,59 @@ test('break-even counts your time, and the verdict waits 30 days', () => {
   assert.equal(v.breakEven({ ...p, price_cents: 0 }, 0).sales, null);
 });
 
+const types = { pdf: 'PDF', generator: 'Tool', youtube: 'Video' };
+let pid = 1000;
+const sold = (o = {}) => {
+  const p = { id: pid++, title: 'T', type: 'pdf', status: 'listed', niche: '', audience: 'Quilters', price_cents: 900, easy: 0, cost: 100, hours: 0, sales: 0, earned: 0, recent: 0, before: 0, url: 'https://a.co', listed_on: addDays(today(), -40), test_goal: null, research: null, lesson: '', parent_id: null, ...o };
+  return v.annotate(p, 0);
+};
+const win = (o) => sold({ sales: 4, earned: 3000, recent: 1500, before: 1500, ...o });
+
+test('learning: patterns wait for enough products and stay quiet without a clear difference', () => {
+  const a = [win(), win(), win()], b2 = [sold({ type: 'generator', audience: 'Pilots' }), sold({ type: 'generator', audience: 'Pilots' })];
+  assert.deepEqual(learn([...a, ...b2], types).patterns, []);
+  const all = [...a, ...b2, sold({ type: 'generator', audience: ' pilots ' })];
+  const quilters = learn(all, types).patterns.find((x) => x.name === 'For Quilters');
+  assert.deepEqual([quilters.won, quilters.of, quilters.restWon, quilters.restOf, quilters.better, quilters.solid], [3, 3, 0, 3, true, false]);
+  assert.deepEqual(learn(all.map((p) => ({ ...p, verdict: { state: 'keep' } })), types).patterns, []);
+  assert.equal(learn([...all, sold({ type: 'youtube' }), win({ listed_on: addDays(today(), -5) })], types).judged, 6);
+});
+
+test('learning: a loop counts the whole family, needs three sales, and notices a slowdown', () => {
+  const state = (...ps) => learn(ps, types).loops.map((l) => l.state);
+  const top = win();
+  assert.deepEqual(state(top), ['positive']);
+  assert.deepEqual(state(win({ sales: 2 })), ['open']);
+  assert.deepEqual(state(win({ recent: 700 })), ['slowing']);
+  assert.deepEqual(state(win({ recent: 0, before: 0 })), ['slowing']);
+  const child = sold({ parent_id: top.id, cost: 5000 }), grandchild = sold({ parent_id: child.id });
+  const [family, ...rest] = learn([top, child, grandchild], types).loops;
+  assert.deepEqual([family.products, family.put, family.profit, family.state, rest.length], [3, 5200, -2200, 'open', 0]);
+  assert.equal(learn([top], types).moves[0].act, 'follow');
+  assert.ok(!learn([top, sold({ status: 'idea', url: null, listed_on: null, parent_id: top.id })], types).moves.some((m) => m.act === 'follow'));
+  const r = trackRecord({ id: 1, type: 'generator', niche: 'quilters', audience: 'x', parent_id: top.id }, [top], types);
+  assert.deepEqual([r.won, r.of, r.thin, r.label, r.follows], [1, 1, true, 'for the same buyers', 'T']);
+});
+
+test('learning: AI gets results and lessons but not earnings, and follow-ups are linked', async () => {
+  const text = forAi([win({ earned: 987654, lesson: 'Borders matter' })], types);
+  assert.match(text, /4 sales \| paid for itself \| seller's lesson: Borders matter/); assert.doesNotMatch(text, /9876/);
+  const { db } = setup(100000); b.fundInvesting(db, 500); const id = newProduct(db, 'pdf');
+  const seen = [], s = await fakeAi({ ideas: [{ title: 'Next', type: 'pdf', brief: 'b', audience: 'a', why: 'w', test_first: 't', price_usd: 7 }] }, seen);
+  process.env.ANTHROPIC_BASE_URL = s.url;
+  await suggestIdeas(db, '', { focus: 'Quilters', results: text, parent: db.get('SELECT * FROM products WHERE id=?', id) }); s.close();
+  assert.match(seen[0].messages[0].content, /<selling_product>[\s\S]*Borders matter/);
+  const made = db.get("SELECT niche, parent_id FROM products WHERE title='Next'"); assert.deepEqual([made.niche, made.parent_id], ['Quilters', id]);
+  db.run('DELETE FROM products WHERE id=?', id);
+  assert.equal(db.get("SELECT parent_id FROM products WHERE title='Next'").parent_id, null);
+});
+
 test('a budget made with the first version gains the new columns', async () => {
   const { DatabaseSync } = await import('node:sqlite');
   const file = path.join(tmp, 'old', 'b.db'); let db = openDb(file);
   newProduct(db, 'pdf'); db.run("UPDATE products SET url='https://a.co', status='listed'"); db.close();
   const raw = new DatabaseSync(file);
-  for (const c of ['research', 'researched_on', 'test_method', 'test_goal', 'test_people', 'test_yes', 'test_asked', 'test_skipped', 'hours', 'listed_on', 'easy', 'own_notes']) raw.exec(`ALTER TABLE products DROP COLUMN ${c}`);
+  for (const c of ['research', 'researched_on', 'test_method', 'test_goal', 'test_people', 'test_yes', 'test_asked', 'test_skipped', 'hours', 'listed_on', 'easy', 'own_notes', 'niche', 'lesson', 'parent_id']) raw.exec(`ALTER TABLE products DROP COLUMN ${c}`);
   raw.close(); db = openDb(file);
   assert.equal(db.get('SELECT listed_on FROM products').listed_on, today()); db.close();
 });

@@ -66,8 +66,12 @@ export async function seed(db, filesDir) {
   db.run(`INSERT INTO products (title,type,brief,audience,why,test_first,origin,price_cents,created) VALUES (?,?,?,?,?,?,'ai',?,?)`,
     'Pet-sitter handoff sheet generator', 'generator', 'A one-page tool where pet owners fill in feeding, medication and vet details, then print a clean handoff sheet.', 'Independent pet sitters',
     'Sitters collect the same details from every client by text message. A form they can reuse saves that back-and-forth.', 'Show three local pet sitters a paper version and ask which part they would use.', 1200, addDays(now, -3));
-  db.run('UPDATE products SET listed_on=?, hours=4, test_method=?, test_goal=3, test_people=15, test_yes=4, test_asked=15 WHERE id=?', addDays(now, -35), 'preorder', kit);
+  db.run('UPDATE products SET listed_on=?, hours=1, test_method=?, test_goal=3, test_people=15, test_yes=4, test_asked=15 WHERE id=?', addDays(now, -35), 'preorder', kit);
   db.setting('hourly_cents', 2000);
+  const other = (title, type, audience, price, listed, hours, parent) => db.insert(`INSERT INTO products (title,type,audience,origin,status,price_cents,url,created,listed_on,hours,parent_id) VALUES (?,?,?,'ai','listed',?,?,?,?,?,?)`,
+    title, type, audience, price, 'https://example.com/demo', addDays(now, -50), addDays(now, listed), hours, parent);
+  other('Freelance rate calculator', 'generator', 'New freelancers', 1200, -12, 1, kit);
+  other('Daily gratitude pages', 'pdf', 'Anyone who journals', 400, -45, 3, null);
   const say = (...a) => db.run(`INSERT INTO reviews (product_id,quote,author,shown_as,source,rating,date,permission,story) VALUES (?,?,?,?,?,?,?,?,?)`, kit, ...a);
   say('The call checklist caught a missing approver before I started. That saved me a week of redoing work.', 'Sample Buyer One', 'S. B., web designer', 'Email', 5, addDays(now, -11), 'yes', 1);
   say('Useful, but I wish the payment table had more rows.', 'Sample Buyer Two', '', 'Payhip', 4, addDays(now, -6), 'no', 0);

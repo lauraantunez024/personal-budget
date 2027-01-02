@@ -90,6 +90,17 @@ Each idea on the Investing page has three steps:
 
 After 30 days on sale, the app suggests keeping, changing or dropping the product. Passing every step makes a sale more likely, not certain.
 
+## Learning from your results
+
+**What your results show** on the Investing page follows each product and everything made to follow it.
+
+- **Paying for itself** means at least 3 sales, enough to cover AI costs and your time, and still selling. The app then offers **Suggest follow-ups** for the same buyers. **Slowing down** means sales in the last 30 days are less than half of the 30 days before, or have stopped.
+- **Patterns** compares products that share something, such as buyers, type, price or a passed demand test, with the rest. It needs at least 3 products on each side, each on sale for 30 days, and says *Early hint* until there are 8. Patterns show what went together, not the cause.
+- Each new idea shows how your similar products did. That's kept apart from its market score, so past luck can't hide weak demand.
+- With **Learn from my results** ticked, AI gets each product's title, buyers, price, number of sales, whether it paid for itself and your lessons. It doesn't get the amounts you earned. Three of its four ideas build on what worked and one tries something new.
+
+Credit every sale to its product, and enter your hours, or the results will be wrong. Videos only count once a sale is credited to them.
+
 ## Reviews and success stories
 
 Save what buyers tell you on the Investing page: their exact words, who said it, where it came from, and whether they agreed to be quoted. **Ask for a review** copies a short message to send to buyers, and **Copy approved quotes** copies only the quotes you have permission to use. Reviews stay on your computer and are never sent to AI. If you gave someone a free copy or anything else for a review, say so wherever you use it.
