@@ -14,6 +14,12 @@ export function merchantKey(text) {
 export const titleCase = (s) => s.toLowerCase().replace(/(^|[\s&-])([a-z])/g, (_, a, b) => a + b.toUpperCase());
 
 const TRANSFER = /\b(TRANSFER|XFER|CREDIT CARD PAYMENT|CARD ?MEMBER PAYMENT|AUTOPAY PAYMENT|PAYMENT THANK YOU|THANK YOU FOR YOUR PAYMENT|CREDIT CRD AUTOPAY|EPAY|CASH APP|VENMO CASHOUT)\b/;
+// Paying a card from your bank isn't spending: the purchases on the card already are.
+const CARD_PAYMENT = new RegExp([
+  /\b(CRCARDPMT|CCPYMT|CREDIT ?CARD (PMT|PYMT|PAYMENT|AUTO ?PAY)|CREDITCARD|CARD (PMT|PYMT))\b/,
+  /\b(AMEX|AMERICAN EXPRESS|DISCOVER|CITI(BANK)?( ?CARDS?)?|APPLE ?CARD|BARCLAYCARD|SYNCHRONY( BANK)?|CAPITAL ONE|CHASE|BANKCARD)\b.*\b(E-?PAYMENT|EPAY|PMT|PYMT|PAYMENT|AUTO ?PAY)\b/,
+  /\b(VISA|MASTERCARD) (ONLINE |BILL |WEB )?(PMT|PYMT|PAYMENT)\b/].map((r) => r.source).join('|'));
+const LENDER = /\b(LOANS?|MORTGAGE|AUTO (FIN\w*|PMT|PYMT|PAYMENT)|RENT)\b/;
 const REFUND = /\b(REFUND|RETURN|REVERSAL|CASHBACK|CASH BACK|REWARDS?|STATEMENT CREDIT)\b/;
 const KEYWORDS = [
   ['Investing costs', /\b(ANTHROPIC|CLAUDE)\b/],
@@ -22,12 +28,12 @@ const KEYWORDS = [
   ['Dining out', /\b(RESTAURANT|CAFE|COFFEE|STARBUCKS|DUNKIN|MCDONALDS?|CHIPOTLE|PIZZA|TACO|TAQUERIA|DOORDASH|UBER ?EATS|GRUBHUB|BURGER|WENDYS|SUBWAY|PANERA|BAKERY|GRILL|SUSHI|CHICK-?FIL-?A)\b/],
   ['Groceries', /\b(GROCER\w*|MARKET|KROGER|SAFEWAY|TRADER JOES?|WHOLE ?FOODS|WHOLEFDS|ALDI|PUBLIX|H-?E-?B|COSTCO|WEGMANS|FOOD LION|INSTACART|SPROUTS)\b/],
   ['Transport', /\b(UBER|LYFT|SHELL|CHEVRON|EXXON\w*|BP|FUEL|PARKING|TRANSIT|METRO|AMTRAK|TOLL|GEICO|AUTO ?ZONE|CAR WASH|GAS)\b/],
-  ['Subscriptions', /\b(NETFLIX|SPOTIFY|HULU|DISNEY ?PLUS|APPLE BILL|ICLOUD|YOUTUBE PREMIUM|PRIME VIDEO|PATREON|ADOBE|OPENAI|CANVA|DROPBOX|HBO|KUALIA)\b/],
+  ['Subscriptions', /\b(NETFLIX|SPOTIFY|HULU|DISNEY ?PLUS|APPLE BILL|ICLOUD|YOUTUBE PREMIUM|PRIME VIDEO|PATREON|ADOBE|OPENAI|CANVA|DROPBOX|HBO)\b/],
   ['Health', /\b(PHARMACY|CVS|WALGREENS|DENTAL|DENTIST|MEDICAL|HOSPITAL|CLINIC|DOCTOR|OPTICAL|THERAPY|HEALTH)\b/],
   ['Entertainment', /\b(CINEMA|THEAT(ER|RE)|AMC|STEAM|NINTENDO|PLAYSTATION|XBOX|TICKETMASTER|CONCERT|MUSEUM)\b/],
   ['Travel', /\b(AIRLINES?|HOTEL|AIRBNB|MARRIOTT|HILTON|DELTA AIR|EXPEDIA|BOOKING|SOUTHWES\w*)\b/],
   ['Personal care', /\b(SALON|BARBER|SPA|GYM|FITNESS|SEPHORA|ULTA)\b/],
-  ['Debt payments', /\b(LOAN|NELNET|NAVIENT|MOHELA|SALLIE MAE)\b/],
+  ['Debt payments', /\b(LOANS?|STUDENT LN|DEPT (OF )?ED\w*|NELNET|NAVIENT|MOHELA|AIDVANTAGE|EDFINANCIAL|SALLIE MAE|AFFIRM|KLARNA|AFTERPAY|ALLY AUTO|AUTO (FIN\w*|PMT|PYMT|PAYMENT)|(TOYOTA|HONDA|NISSAN|HYUNDAI|FORD|GM) (FIN\w*|MOTOR\w*|CREDIT|PMT|PYMT|PAYMENT))\b/],
   ['Fees', /\b(FEE|OVERDRAFT|INTEREST CHARGE)\b/],
   ['Taxes', /\b(IRS|TAX|TREASURY)\b/],
   ['Giving', /\b(DONATION|CHARITY|CHURCH|GOFUNDME|RED CROSS)\b/],
@@ -65,8 +71,9 @@ export function classify({ description, merchant = '', cents, accountKind, pfc, 
     return plaid;
   }
   if (TRANSFER.test(text) || /\btransfers?\b|credit card payment/i.test(hint ?? '')) return { kind: 'transfer' };
+  if (cents < 0 && accountKind !== 'credit' && CARD_PAYMENT.test(text) && !LENDER.test(text)) return { kind: 'transfer' };
   if (cents > 0) {
-    if (accountKind === 'credit') return /\bPAYMENT\b/.test(text) ? { kind: 'transfer' } : { kind: 'expense', category: hint || keyword || 'Other' };
+    if (accountKind === 'credit') return /\b(PAYMENT|PYMT|PMT|AUTO ?PAY)\b/.test(text) ? { kind: 'transfer' } : { kind: 'expense', category: hint || keyword || 'Other' };
     if (REFUND.test(text)) return { kind: 'expense', category: hint || keyword || 'Other' };
     return { kind: 'income' };
   }

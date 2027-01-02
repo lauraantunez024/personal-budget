@@ -5,7 +5,7 @@ const KINDS = [['expense', 'Spending'], ['income', 'Income'], ['transfer', 'Tran
 let S, month = null, filters = { q: '', category: '', kind: '' }, poll;
 const view = () => (VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : 'dashboard');
 const cats = () => S.categories.map((c) => [c.id, c.name]);
-const manualAccounts = () => S.accounts.filter((a) => a.source === 'manual');
+const manualAccounts = () => S.accounts.filter((a) => a.source === 'manual' && a.kind !== 'loan');
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 async function refresh() {
@@ -50,7 +50,7 @@ const incomeBars = () => { const r = S.income.filter((s) => s.month); return r.l
 
 const pages = {
   dashboard() {
-    if (!S.accounts.some((a) => a.kind !== 'paypal')) return `${head('Welcome')}<section class="panel">${empty('Start by adding an account. Connect your bank, or import a CSV file from your bank or from Kualia.', `<div class="row"><button class="primary" data-do="import">Import a file</button><a class="button" href="#accounts">See all options</a></div>`)}</section>`;
+    if (!S.accounts.some((a) => a.kind !== 'paypal')) return `${head('Welcome')}<section class="panel">${empty('Start by adding an account. Connect your bank, or import a CSV file from your bank.', `<div class="row"><button class="primary" data-do="import">Import a file</button><a class="button" href="#accounts">See all options</a></div>`)}</section>`;
     const m = S.summary, left = m.income - m.spent;
     return `${head('Dashboard', monthPick())}${hero()}
     <div class="cols">${panel('Money in and out', `${trendChart(m.trend)}<div class="tiles"><div>Money in<b>${money(m.income)}</b></div><div>Spending<b>${money(m.spent)}</b></div><div>Left over<b>${money(left)}</b></div></div>`)}
@@ -104,7 +104,7 @@ const pages = {
     const s = S.setup;
     return `${head('Accounts', '<button data-do="account">Add by hand</button><button class="primary" data-do="import">Import a file</button>')}
     ${S.banks.filter((b) => b.error).map((b) => `<div class="notice bad row between"><span>${esc(b.institution)}: ${esc(b.error)}</span><button data-do="link" data-item="${esc(b.id)}">Sign in again</button></div>`).join('')}
-    ${panel('Your accounts', S.accounts.length ? `<div class="scroll"><table><thead><tr><th>Account</th><th>Updates</th><th>In your budget</th><th class="num">Balance</th><th></th></tr></thead><tbody>${S.accounts.map((a) => `<tr><td><b>${esc(a.name)}</b></td><td>${a.connected ? 'Automatically' : 'By hand'}</td><td>${a.kind === 'paypal' ? 'Kept separate' : `<input type="checkbox" data-do="in-budget" data-id="${a.id}" ${a.in_budget ? 'checked' : ''} aria-label="Count ${esc(a.name)} in your budget">`}</td><td class="num">${money(a.balance)}</td><td class="num"><button class="link" data-do="account" data-id="${a.id}" aria-label="Edit ${esc(a.name)}">Edit</button></td></tr>`).join('')}</tbody></table></div>` : empty('No accounts yet.'))}
+    ${panel('Your accounts', S.accounts.length ? `${worth()}<div class="scroll"><table><thead><tr><th>Account</th><th>Type</th><th>Updates</th><th>In your budget</th><th class="num">Balance</th><th></th></tr></thead><tbody>${S.accounts.map((a) => `<tr><td><b>${esc(a.name)}</b></td><td>${KIND_NAME[a.kind]}</td><td>${a.connected ? 'Automatically' : 'By hand'}</td><td>${a.kind === 'paypal' ? 'Kept separate' : a.kind === 'loan' ? 'Balance only' : `<input type="checkbox" data-do="in-budget" data-id="${a.id}" ${a.in_budget ? 'checked' : ''} aria-label="Count ${esc(a.name)} in your budget">`}</td><td class="num">${money(a.balance)}</td><td class="num"><button class="link" data-do="account" data-id="${a.id}" aria-label="Edit ${esc(a.name)}">Edit</button></td></tr>`).join('')}</tbody></table></div>` : empty('No accounts yet.'))}
     ${panel('Connections', `<table><tbody>
       <tr><td><b>Your bank, through Plaid</b><br><span class="muted">Brings in income and spending by itself, every few hours while the app is open.</span></td><td class="num">${s.plaid && !S.demo ? `<div class="row" style="justify-content:flex-end">${S.banks.length ? '<button data-do="sync-banks">Update now</button>' : ''}<button data-do="link">Connect a bank</button></div>` : '<span class="tag">Not set up</span>'}</td></tr>
       <tr><td><b>PayPal</b><br><span class="muted">Reads your balance and sales. It can't move money.</span></td><td class="num">${s.paypal && !S.demo ? '<button data-do="sync-paypal">Update now</button>' : '<span class="tag">Not set up</span>'}</td></tr>
@@ -205,6 +205,16 @@ function productCard(p) {
     <div class="row between"><p class="muted">${[p.price_cents !== null ? `Price ${money(p.price_cents)}` : '', p.cost ? `Cost ${money(p.cost)}` : '', p.status === 'listed' || p.sales ? `${plural(p.sales, 'sale')}, ${money(p.earned)} earned` : ''].filter(Boolean).join(' · ')}${p.url ? ` · <a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${p.type === 'youtube' ? 'Video' : 'Sales page'}</a>` : ''}</p><div class="row">${acts}</div></div></article>`;
 }
 
+const CARD_OR_BANK = [['checking', 'Checking'], ['savings', 'Savings'], ['credit', 'Credit card'], ['cash', 'Cash']];
+const KIND_NAME = { ...Object.fromEntries(CARD_OR_BANK), loan: 'Loan', paypal: 'PayPal', other: 'Other' };
+const owes = (kind) => kind === 'credit' || kind === 'loan';
+// What you owe is stored as a negative balance, whichever way it's typed.
+const balanceOf = (text, kind) => { const cents = needAmount(text); return owes(kind) ? 0 - Math.abs(cents) : cents; };
+function worth() {
+  const have = S.accounts.reduce((n, a) => n + Math.max(0, a.balance), 0), owe = S.accounts.reduce((n, a) => n + Math.max(0, -a.balance), 0);
+  return `<div class="tiles" style="border:0;padding:0">${[['You have', have], ['You owe', owe], ['Net worth', have - owe]].map(([t, c]) => `<div>${t}<b>${money(c)}</b></div>`).join('')}</div>`;
+}
+
 let txRows = [], txRequest = 0;
 async function loadTransactions() {
   const mine = ++txRequest;
@@ -221,10 +231,10 @@ function importFile() {
   let csv = '', mapping = null;
   const accountOptions = [...manualAccounts().map((a) => [a.id, a.name]), ['', 'A new account']];
   form({
-    title: 'Import a file', submit: 'Import', body: `<label>CSV file<span class="hint">Most banks offer this under "Download transactions". In Kualia, use Export your data in Settings on the web.</span><input type="file" accept=".csv,.txt,text/csv" name="file"></label>
+    title: 'Import a file', submit: 'Import', body: `<label>CSV file<span class="hint">Download it from your bank's or card's website, usually under "Download" or "Export" near your transactions.</span><input type="file" accept=".csv,.txt,text/csv" name="file"></label>
       ${select('Put it in', 'account_id', accountOptions, accountOptions[0][0])}
-      <div class="two" id="new">${field('New account name', 'name', 'placeholder="Everyday checking"')}${select('Type', 'kind', [['checking', 'Checking'], ['savings', 'Savings'], ['credit', 'Credit card'], ['cash', 'Cash']])}</div>
-      ${amount("Today's balance", 'balance', '', 'Optional, but envelopes need it to know what you have. For a credit card, enter what you owe as a negative number.')}<div id="map" class="stack"></div>`,
+      <div class="two" id="new">${field('New account name', 'name', 'placeholder="Everyday checking"')}${select('Type', 'kind', CARD_OR_BANK)}</div>
+      ${amount("Today's balance", 'balance', '', 'Optional, but envelopes need it to know what you have. For a credit card, enter what you owe.')}<div id="map" class="stack"></div>`,
     onOpen(f) {
       const toggle = () => { $('#new', f).hidden = Boolean(f.account_id.value); $('#new', f).style.display = f.account_id.value ? 'none' : ''; };
       f.account_id.onchange = toggle; toggle();
@@ -245,7 +255,7 @@ function importFile() {
       if (!mapping) throw new Error('Choose a CSV file first.');
       const m = { flip: Boolean(v.flip), dayFirst: Boolean(v.dayFirst) };
       for (const k of ['date', 'description', 'amount', 'debit', 'credit', 'category']) m[k] = Number(v[`m_${k}`]);
-      const r = await api('POST', '/import', { csv, mapping: m, account_id: v.account_id || null, new_account: { name: v.name, kind: v.kind }, ...(v.balance.trim() ? { balance_cents: needAmount(v.balance) } : {}) });
+      const r = await api('POST', '/import', { csv, mapping: m, account_id: v.account_id || null, new_account: { name: v.name, kind: v.kind }, ...(v.balance.trim() ? { balance_cents: balanceOf(v.balance, v.account_id ? S.accounts.find((a) => a.id === Number(v.account_id)).kind : v.kind) } : {}) });
       await done(`Added ${plural(r.added, 'transaction')}.${r.updated ? ` ${r.updated} were already here.` : ''}${r.skipped ? ` ${r.skipped} rows had no usable date or amount.` : ''}`);
     },
   });
@@ -404,8 +414,9 @@ const actions = {
   async 'in-budget'(d, el) { await api('PATCH', `/accounts/${d.id}`, { in_budget: el.checked }); await done(); },
   account(d) {
     const a = S.accounts.find((x) => x.id === Number(d.id));
-    form({ title: a ? 'Edit account' : 'Add an account', body: `${field('Name', 'name', `value="${esc(a?.name)}"`)}${a ? '' : select('Type', 'kind', [['checking', 'Checking'], ['savings', 'Savings'], ['credit', 'Credit card'], ['cash', 'Cash']])}${a?.connected ? '' : amount("Today's balance", 'balance', a ? (a.balance / 100).toFixed(2) : '', 'For a credit card, enter what you owe as a negative number.')}`,
-      async onSubmit(v) { const b = { name: v.name, kind: v.kind, ...(v.balance !== undefined ? { balance_cents: v.balance.trim() ? needAmount(v.balance) : 0 } : {}) }; await api(a ? 'PATCH' : 'POST', `/accounts${a ? `/${a.id}` : ''}`, b); await done(a ? 'Saved.' : 'Account added.'); } });
+    const shown = a ? ((owes(a.kind) ? -a.balance : a.balance) / 100).toFixed(2) : '';
+    form({ title: a ? 'Edit account' : 'Add an account', body: `${field('Name', 'name', `value="${esc(a?.name)}"`)}${a ? '' : select('Type', 'kind', [...CARD_OR_BANK, ['loan', 'Loan or mortgage']])}${a?.connected ? '' : amount("Today's balance", 'balance', shown, 'For a credit card or loan, enter what you owe.')}`,
+      async onSubmit(v) { const b = { name: v.name, kind: v.kind, ...(v.balance !== undefined && v.balance !== shown ? { balance_cents: v.balance.trim() ? balanceOf(v.balance, a?.kind ?? v.kind) : 0 } : {}) }; await api(a ? 'PATCH' : 'POST', `/accounts${a ? `/${a.id}` : ''}`, b); await done(a ? 'Saved.' : 'Account added.'); } });
   },
 };
 

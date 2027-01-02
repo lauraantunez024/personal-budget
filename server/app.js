@@ -109,7 +109,7 @@ export function createApp(db, { filesDir, demo = false }) {
     };
   });
   send('post', '/transactions', ({ body: b }) => {
-    const account = db.get("SELECT * FROM accounts WHERE id=? AND source='manual'", Number(b.account_id));
+    const account = db.get("SELECT * FROM accounts WHERE id=? AND source='manual' AND is_loan=0", Number(b.account_id));
     if (!account) throw new UserError('Choose an account you manage by hand. Connected accounts fill themselves in.');
     if (!isDay(b.date) || !text(b.description)) throw new UserError('Enter a date and a description.');
     if (!Number.isSafeInteger(b.cents) || !b.cents) throw new UserError('Enter an amount.');
@@ -141,8 +141,9 @@ export function createApp(db, { filesDir, demo = false }) {
   });
 
   const newAccount = ({ name, kind }) => {
-    if (!text(name) || !['checking', 'savings', 'cash', 'credit'].includes(kind)) throw new UserError('Give the account a name and a type.');
-    return db.insert("INSERT INTO accounts (name,kind,source) VALUES (?,?,'manual')", text(name, 60), kind);
+    if (!text(name) || !['checking', 'savings', 'cash', 'credit', 'loan'].includes(kind)) throw new UserError('Give the account a name and a type.');
+    const loan = kind === 'loan';
+    return db.insert("INSERT INTO accounts (name,kind,source,in_budget,is_loan) VALUES (?,?,'manual',?,?)", text(name, 60), loan ? 'other' : kind, loan ? 0 : 1, loan ? 1 : 0);
   };
   // Works backwards from the balance you see today to what the account started with.
   const setBalance = (accountId, cents) => {
@@ -154,15 +155,15 @@ export function createApp(db, { filesDir, demo = false }) {
   send('patch', '/accounts/:id', (req) => db.tx(() => {
     const b = req.body;
     if (b.name !== undefined) { if (!text(b.name)) throw new UserError('Give the account a name.'); db.run('UPDATE accounts SET name=? WHERE id=?', text(b.name, 60), id(req)); }
-    if (b.in_budget !== undefined) db.run("UPDATE accounts SET in_budget=? WHERE id=? AND kind<>'paypal'", b.in_budget ? 1 : 0, id(req));
+    if (b.in_budget !== undefined) db.run("UPDATE accounts SET in_budget=? WHERE id=? AND kind<>'paypal' AND is_loan=0", b.in_budget ? 1 : 0, id(req));
     if (b.balance_cents !== undefined) setBalance(id(req), b.balance_cents);
   }));
 
   send('post', '/import/preview', ({ body }) => { const p = previewCsv(String(body.csv ?? '')); return { ...p, rows: p.rows.slice(0, 5) }; });
   send('post', '/import', ({ body: b }) => db.tx(() => {
     const accountId = Number(b.account_id) || newAccount(b.new_account ?? {});
-    const account = db.get("SELECT * FROM accounts WHERE id=? AND source='manual'", accountId);
-    if (!account) throw new UserError('Choose an account you manage by hand. Connected accounts fill themselves in.');
+    const account = db.get("SELECT * FROM accounts WHERE id=? AND source='manual' AND is_loan=0", accountId);
+    if (!account) throw new UserError('Choose a bank account or card you manage by hand. Loans only have a balance, and connected accounts fill themselves in.');
     const result = importCsv(db, account, String(b.csv ?? ''), b.mapping ?? {});
     if (Number.isSafeInteger(b.balance_cents)) setBalance(accountId, b.balance_cents);
     return result;

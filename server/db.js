@@ -18,7 +18,8 @@ CREATE TABLE IF NOT EXISTS accounts (
   external_id TEXT UNIQUE, item_id TEXT REFERENCES plaid_items(id),
   opening_cents INTEGER NOT NULL DEFAULT 0,
   reported_cents INTEGER,            -- balance given by the bank or PayPal, when connected
-  in_budget INTEGER NOT NULL DEFAULT 1
+  in_budget INTEGER NOT NULL DEFAULT 1,
+  is_loan INTEGER NOT NULL DEFAULT 0 -- stored with kind 'other', tracked but never part of the budget
 );
 
 CREATE TABLE IF NOT EXISTS envelopes (
@@ -112,6 +113,7 @@ const ADDED = {
 function migrate(db) {
   const have = new Set(db.prepare('PRAGMA table_info(products)').all().map((c) => c.name));
   for (const [name, type] of Object.entries(ADDED)) if (!have.has(name)) db.exec(`ALTER TABLE products ADD COLUMN ${name} ${type}`);
+  if (!db.prepare('PRAGMA table_info(accounts)').all().some((c) => c.name === 'is_loan')) db.exec('ALTER TABLE accounts ADD COLUMN is_loan INTEGER NOT NULL DEFAULT 0');
   // Older versions didn't record when something went on sale, so its 30 days start now.
   db.exec("UPDATE products SET listed_on=date('now','localtime') WHERE url IS NOT NULL AND listed_on IS NULL");
 }

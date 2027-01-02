@@ -387,6 +387,34 @@ const sold = (o = {}) => {
 };
 const win = (o) => sold({ sales: 4, earned: 3000, recent: 1500, before: 1500, ...o });
 
+test('accounts: card payments are never spending, and loan payments are', async () => {
+  const { classify } = await import('../server/ledger.js');
+  const label = (description, cents = -5000, accountKind = 'checking') => { const r = classify({ description, cents, accountKind }); return r.category ?? r.kind; };
+  for (const d of ['CHASE CREDIT CRD AUTOPAY PPD', 'AMEX EPAYMENT ACH PMT', 'AMERICAN EXPRESS ACH PMT', 'DISCOVER E-PAYMENT 1234', 'CAPITAL ONE MOBILE PMT', 'CAPITAL ONE CRCARDPMT', 'CITI CARD ONLINE PAYMENT',
+    'APPLECARD GSBANK PAYMENT', 'BARCLAYCARD US CREDITCARD', 'WELLS FARGO CARD CCPYMT', 'SYNCHRONY BANK PAYMENT', 'BK OF AMER VISA ONLINE PMT']) assert.equal(label(d), 'transfer', d);
+  for (const d of ['TOYOTA FINANCIAL AUTO LOAN', 'CAPITAL ONE AUTO PAYMENT', 'CAPITAL ONE AUTO LOAN PMT', 'DISCOVER PERSONAL LOAN PAYMENT', 'CHASE AUTO PMT', 'NELNET STUDENT LN', 'ALLY AUTO PAYMENT', 'DEPT EDUCATION STUDENT LN', 'HONDA PMT', 'AFFIRM PAYMENT']) assert.equal(label(d), 'Debt payments', d);
+  assert.equal(label('ROCKET MORTGAGE PAYMENT'), 'Housing'); assert.equal(label('CHASE MORTGAGE PAYMENT'), 'Housing');
+  assert.equal(label('CAPITAL ONE CAFE'), 'Dining out'); assert.equal(label('STARBUCKS CREDIT'), 'Dining out');
+  for (const d of ['CAPITAL ONE AUTOPAY PYMT', 'ONLINE PMT', 'Payment Thank You-Mobile']) assert.equal(label(d, 5000, 'credit'), 'transfer', d);
+});
+
+test('CSV: card files with purchases as positive numbers are spotted', async () => {
+  const { previewCsv } = await import('../server/csv.js');
+  const flip = (...rows) => previewCsv(['Date,Description,Amount', ...rows.map(([d, a]) => `2026-05-01,${d},${a}`)].join('\n')).mapping.flip;
+  const buys = ['A', 'B', 'C', 'D', 'E', 'F'].map((d) => [d, 10]);
+  assert.equal(flip(...buys, ['AUTOPAY PAYMENT - THANK YOU', -60]), true); // Amex
+  assert.equal(flip(...buys.map(([d, a]) => [d, -a]), ['Payment Thank You', 60]), false); // Chase
+  assert.equal(flip(['PAYROLL', 900], ['RENT', -500], ['AMEX EPAYMENT', -100], ['PAYROLL', 900], ['SHOP', -5]), false); // checking
+});
+
+test('accounts: a loan is tracked but never touches the budget', () => {
+  const { db } = setup(100000); const ready = b.plan(db).ready;
+  db.run("INSERT INTO plaid_items (id,institution,access_token) VALUES ('i','Bank','t')");
+  applySync(db, { id: 'i', institution: 'Bank' }, { added: [], modified: [], removed: [], cursor: 'c', accounts: [{ account_id: 'L', name: 'Car', type: 'loan', subtype: 'auto', balances: { current: 9000 } }] });
+  const loan = b.accounts(db).find((a) => a.kind === 'loan');
+  assert.deepEqual([loan.balance, loan.in_budget, b.plan(db).ready], [-900000, 0, ready]);
+});
+
 test('learning: patterns wait for enough products and stay quiet without a clear difference', () => {
   const a = [win(), win(), win()], b2 = [sold({ type: 'generator', audience: 'Pilots' }), sold({ type: 'generator', audience: 'Pilots' })];
   assert.deepEqual(learn([...a, ...b2], types).patterns, []);
@@ -432,7 +460,9 @@ test('a budget made with the first version gains the new columns', async () => {
   newProduct(db, 'pdf'); db.run("UPDATE products SET url='https://a.co', status='listed'"); db.close();
   const raw = new DatabaseSync(file);
   for (const c of ['research', 'researched_on', 'test_method', 'test_goal', 'test_people', 'test_yes', 'test_asked', 'test_skipped', 'hours', 'listed_on', 'easy', 'own_notes', 'niche', 'lesson', 'parent_id']) raw.exec(`ALTER TABLE products DROP COLUMN ${c}`);
+  raw.exec('ALTER TABLE accounts DROP COLUMN is_loan');
   raw.close(); db = openDb(file);
+  assert.ok(db.all('PRAGMA table_info(accounts)').some((c) => c.name === 'is_loan'));
   assert.equal(db.get('SELECT listed_on FROM products').listed_on, today()); db.close();
 });
 

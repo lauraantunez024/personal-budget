@@ -36,6 +36,7 @@ export async function seed(db, filesDir) {
   }
   db.run('UPDATE accounts SET opening_cents=210000 WHERE id=?', checking.id);
   db.run('UPDATE accounts SET opening_cents=180000 WHERE id=?', savings.id);
+  db.run("INSERT INTO accounts (name,kind,source,opening_cents,in_budget,is_loan) VALUES ('Student loan','other','manual',-1420000,0,1)");
 
   const cat = (...names) => names.map((x) => db.get('SELECT id FROM categories WHERE name=?', x).id);
   const plans = [['Home', 145000, cat('Housing', 'Utilities')], ['Groceries', 42000, cat('Groceries')], ['Eating out', 16000, cat('Dining out')],

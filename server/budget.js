@@ -3,7 +3,7 @@ import { UserError, today, addDays, addMonths, monthStart, daysBetween, usd } fr
 const INVEST_CATEGORY = 'Investing costs';
 
 export function accounts(db) {
-  return db.all(`SELECT a.id, a.name, a.kind, a.source, a.in_budget, a.item_id,
+  return db.all(`SELECT a.id, a.name, CASE WHEN a.is_loan=1 THEN 'loan' ELSE a.kind END AS kind, a.source, a.in_budget, a.item_id,
       coalesce(a.reported_cents, a.opening_cents + coalesce((SELECT sum(cents) FROM transactions t WHERE t.account_id=a.id), 0)) AS balance,
       CASE WHEN a.source='plaid' THEN coalesce((SELECT sum(cents) FROM transactions t WHERE t.account_id=a.id AND pending=1), 0) ELSE 0 END AS pending,
       a.reported_cents IS NOT NULL AS connected

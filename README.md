@@ -28,11 +28,20 @@ It works right away with CSV files and accounts you update by hand. The three co
 cp .env.example .env
 ```
 
-## Bring in your Kualia history
+## Add your accounts
 
-In Kualia on the web, open Settings and use **Export your data**. Do this while your account still works. Then choose **Accounts > Import a file** here. The app reads any CSV with a date, a description and an amount, and lets you check the columns before importing. Importing the same file twice doesn't create duplicates.
+There are two ways, and you can mix them. Use only one way for each account, because the app can't tell that both hold the same transactions.
 
-If you later connect the same bank through Plaid, untick or stop using the imported account, because the app can't tell that both hold the same transactions.
+| Account | Automatic (Plaid, below) | By hand |
+|---|---|---|
+| Checking and savings | Transactions and balance | Import a CSV from your bank, and enter today's balance |
+| Credit cards | Transactions and what you owe | Import a CSV from the card, and enter what you owe |
+| Loans and mortgages | Balance, if your lender is offered | **Accounts > Add by hand**, type *Loan or mortgage*, and update what you owe now and then |
+
+- **Add every card you use.** Purchases count as spending on the day you make them. Paying the card from checking counts as a transfer, so nothing is counted twice. If a card is missing here, its purchases are missing too.
+- **Loan payments** from checking count as spending, under *Debt payments*, or *Housing* for a mortgage. The loan's balance is only shown in what you owe and your net worth. It doesn't reduce Ready to assign.
+- **Importing** works with any CSV that has a date, a description and an amount. You check the columns first. Importing the same file twice doesn't create duplicates.
+- After importing, glance over the Spending page. If a card payment shows as spending, change it to a transfer and tick "Do this for every payment like this one".
 
 ## Connect your bank (Plaid)
 

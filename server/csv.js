@@ -63,7 +63,10 @@ export function previewCsv(text) {
   mapping.dayFirst = dates.some((d) => /^(1[3-9]|2\d|3[01])[-/.]\d{1,2}[-/.]/.test(d));
   // Some card exports list purchases as positive numbers.
   const amounts = mapping.amount < 0 ? [] : body.map((r) => parseMoney(r[mapping.amount])).filter((n) => n);
-  mapping.flip = amounts.length > 4 && amounts.every((n) => n > 0);
+  // Amex, Discover and Apple Card do this, with only payments and refunds negative.
+  const negative = mapping.amount < 0 ? [] : body.filter((r) => parseMoney(r[mapping.amount]) < 0);
+  const paysCard = negative.some((r) => /thank you|\b(auto ?pay|payment|pymt|pmt)\b|internet transfer from/i.test(r[mapping.description] ?? ''));
+  mapping.flip = amounts.length > 4 && (!negative.length || (paysCard && amounts.length - negative.length >= 3 * negative.length));
   return { headers, mapping, rows: body, count: body.length };
 }
 

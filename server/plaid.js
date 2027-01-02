@@ -67,9 +67,9 @@ export function applySync(db, item, data) {
       const kind = a.type === 'credit' ? 'credit' : a.type === 'depository' ? (/savings|cd|money market/.test(a.subtype ?? '') ? 'savings' : 'checking') : 'other';
       const raw = a.balances.current ?? a.balances.available ?? 0;
       const cents = toCents(raw) * (a.type === 'credit' || a.type === 'loan' ? -1 : 1); // what you owe is negative
-      db.run(`INSERT INTO accounts (name,kind,source,external_id,item_id,reported_cents,in_budget) VALUES (?,?,'plaid',?,?,?,?)
-        ON CONFLICT(external_id) DO UPDATE SET reported_cents=excluded.reported_cents`,
-        `${item.institution} ${a.name}${a.mask ? ` ••${a.mask}` : ''}`, kind, a.account_id, item.id, cents, kind === 'other' ? 0 : 1);
+      db.run(`INSERT INTO accounts (name,kind,source,external_id,item_id,reported_cents,in_budget,is_loan) VALUES (?,?,'plaid',?,?,?,?,?)
+        ON CONFLICT(external_id) DO UPDATE SET reported_cents=excluded.reported_cents, is_loan=excluded.is_loan, in_budget=CASE WHEN excluded.is_loan=1 THEN 0 ELSE in_budget END`,
+        `${item.institution} ${a.name}${a.mask ? ` ••${a.mask}` : ''}`, kind, a.account_id, item.id, cents, kind === 'other' ? 0 : 1, a.type === 'loan' ? 1 : 0);
       mine.set(a.account_id, db.get('SELECT * FROM accounts WHERE external_id=?', a.account_id));
     }
     for (const t of [...data.added, ...data.modified]) {
