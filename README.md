@@ -83,7 +83,7 @@ Tick **Easy to use** for large print, strong contrast, plain steps and printable
 Each idea on the Investing page has three steps:
 
 1. **Market check.** Looks for demand in several places and rates five things: whether people pay, whether the problem is real, whether enough people care, whether existing options fall short, and whether you can reach buyers. Each rating needs evidence you can open. Fixed rules, not AI, turn the ratings into *Worth testing*, *Mixed evidence*, *Skip for now* or *Not enough evidence*. With two or more checked ideas, a table compares them.
-   - $1.50 of the fund is held while it runs, plus $0.20 if X is on, and the actual cost is charged. Reading web pages can't be capped exactly, so in rare cases it could cost slightly more than the hold.
+   - $0.50 of the fund is held while it runs, plus $0.05 if X is on, and the actual cost is charged. To keep it cheap, the AI does one web search and reads up to 8 results from each other place. Page sizes can't be capped exactly, so in rare cases it could cost slightly more than the hold.
    - **Add what you found** has ready-made searches for Reddit, X, Etsy, Google Trends and YouTube. Notes you save are weighed in the next check.
 2. **Demand test.** You choose what counts as a yes, set a goal, ask real people and record the result. Making a product that hasn't passed is possible, but the app asks you to confirm.
 3. **Break-even.** The number of sales that covers what you spent plus the value of your time. Until you have sales, it assumes fees of 8.49% plus $0.49, based on Payhip's free plan and PayPal's usual US rate.
@@ -113,7 +113,7 @@ Web search, Stack Exchange and Hacker News work once AI is on. The rest are opti
 |---|---|
 | YouTube | In the [Google Cloud console](https://console.cloud.google.com), create a project, turn on **YouTube Data API v3** and create an API key. Free within a daily limit. |
 | Reddit | Reddit has to approve your request first, and business use may need a contract. Say that you're researching products to sell and that AI summarizes the posts. Then add the app's client ID and secret. |
-| X | In the [X developer console](https://console.x.com), create an app, buy credit and copy its bearer token. Each post read was $0.005 in early 2027, and a check reads up to 40. Set a spending limit there. |
+| X | In the [X developer console](https://console.x.com), create an app, buy credit and copy its bearer token. Each post read was $0.005 in early 2027, and a check reads up to 10. Set a spending limit there. |
 | Etsy | Register an app at [etsy.com/developers](https://www.etsy.com/developers), describe this use, and add its keystring and shared secret once approved. |
 
 ## Selling products

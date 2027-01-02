@@ -273,7 +273,7 @@ test('sources: each is read correctly, usernames are dropped, and one failing le
     const by = Object.fromEntries(all.map((s) => [s.id, s]));
     assert.match(by.stack.metric, /1 related questions, read 4,200 times/); assert.equal(by.stack.items[0].title, 'How much fabric & batting?');
     assert.match(by.youtube.metric, /12,000 views/); assert.match(by.etsy.metric, /812 listings.*\$6\.50.*340/);
-    assert.equal(by.x.cents, 1); // two posts read at half a cent each
+    assert.equal(by.x.cents, 1); // one post read at half a cent, rounded up
     assert.doesNotMatch(JSON.stringify(all), /SECRETUSER|nsfw/);
     assert.ok(calls.every((c) => c.u.searchParams.get('site') !== 'not-a-site'));
     assert.equal(calls.find((c) => c.u.host === 'openapi.etsy.com').options.headers['x-api-key'], 'k:k');
@@ -297,7 +297,7 @@ test('decision: paying buyers matter most, and thin evidence is never a yes', ()
 
 test('market check: every rating and fact needs something really found, and all costs are charged', async () => {
   const { db } = setup(100000); const id = newProduct(db, 'pdf');
-  await assert.rejects(() => checkMarket(db, id), /needs \$1\.50/);
+  await assert.rejects(() => checkMarket(db, id), /needs \$0\.50/);
   b.fundInvesting(db, 500); db.run("UPDATE products SET own_notes='My guild asks for this'");
   const score = (rating, ...sources) => ({ rating, reason: 'r', sources });
   const verdict = { summary: 's', gap: '', against: 'a', next: 'n', price_low_usd: 5, price_high_usd: 12,

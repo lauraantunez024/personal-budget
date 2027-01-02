@@ -76,15 +76,14 @@ export const SOURCES = [
     },
   },
   {
-    id: 'x', name: 'X (Twitter)', ready: () => env('X_BEARER_TOKEN'), setup: 'Paid by X, about 20 cents a check.', shows: 'What people said in the last 7 days.', maxCents: 20,
-    async run({ problems, products }, get) {
+    id: 'x', name: 'X (Twitter)', ready: () => env('X_BEARER_TOKEN'), setup: 'Paid by X, about 5 cents a check.', shows: 'What people said in the last 7 days.', maxCents: 5,
+    async run({ problems }, get) {
       const headers = { authorization: `Bearer ${process.env.X_BEARER_TOKEN}` };
-      const done = await Promise.allSettled([problems[0], products[0]].filter(Boolean).map((q) => get(`https://api.x.com/2/tweets/search/recent?${new URLSearchParams({ query: `${q.replace(/[^\p{L}\p{N}\s'-]/gu, ' ')} -is:retweet lang:en`, max_results: 20, 'tweet.fields': 'public_metrics' })}`, { headers })));
-      const ok = done.filter((d) => d.status === 'fulfilled').map((d) => d.value);
-      if (!ok.length) throw done[0].reason;
-      const posts = ok.flatMap((x) => x.data ?? []);
+      const q = problems[0] ?? '';
+      if (!q) return { skipped: 'Nothing to search for.' };
+      const { data: posts = [] } = await get(`https://api.x.com/2/tweets/search/recent?${new URLSearchParams({ query: `${q.replace(/[^\p{L}\p{N}\s'-]/gu, ' ')} -is:retweet lang:en`, max_results: 10, 'tweet.fields': 'public_metrics' })}`, { headers });
       const items = unique(posts.map((t) => ({ title: clip(t.text), url: `https://x.com/i/web/status/${t.id}`, detail: `${t.public_metrics?.like_count ?? 0} likes, ${t.public_metrics?.reply_count ?? 0} replies` })));
-      return { items, metric: `${items.length} posts in 7 days (at most 40 are read)`, cents: Math.ceil(posts.length * 0.5) }; // $0.005 for each post read
+      return { items, metric: `${items.length} posts in 7 days (at most 10 are read)`, cents: Math.ceil(posts.length * 0.5) }; // $0.005 for each post read
     },
   },
   {
